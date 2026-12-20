@@ -1,0 +1,33 @@
+import os
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from togetherly.api.health import router
+
+
+def create_app(static_dir: Path | None = None) -> FastAPI:
+    app = FastAPI(title="Togetherly", docs_url=None, redoc_url=None)
+    app.state.database_path = Path(
+        os.getenv("DATABASE_PATH", "data/togetherly.sqlite3")
+    )
+    app.include_router(router, prefix="/api")
+
+    if static_dir:
+        app.mount("/assets", StaticFiles(directory=static_dir / "assets"))
+
+        @app.get("/{path:path}", include_in_schema=False)
+        def frontend(path: str, request: Request) -> FileResponse:
+            if path.split("/")[0] == "api" or (
+                path and "text/html" not in request.headers.get("accept", "")
+            ):
+                raise HTTPException(404)
+            return FileResponse(static_dir / "index.html")
+
+    return app
+
+
+static_root = os.getenv("STATIC_DIR")
+app = create_app(Path(static_root) if static_root else None)

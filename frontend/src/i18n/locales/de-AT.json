@@ -1,0 +1,12 @@
+{
+  "brand": "Togetherly",
+  "language": "Sprache",
+  "heading": "Gemeinsame Ausgaben",
+  "privacy": "Deine Daten bleiben auf deinem eigenen Server.",
+  "server": "Serververbindung",
+  "checking": "Wird geprüft…",
+  "online": "Verbunden",
+  "offline": "Nicht erreichbar",
+  "retry": "Erneut versuchen",
+  "checked": "Zuletzt geprüft um {{time}}"
+}

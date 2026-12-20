@@ -1,0 +1,12 @@
+{
+  "brand": "Togetherly",
+  "language": "Language",
+  "heading": "Shared expenses",
+  "privacy": "Your data stays on your own server.",
+  "server": "Server connection",
+  "checking": "Checking…",
+  "online": "Connected",
+  "offline": "Unavailable",
+  "retry": "Try again",
+  "checked": "Last checked at {{time}}"
+}
