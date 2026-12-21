@@ -8,5 +8,9 @@
   "online": "Connected",
   "offline": "Unavailable",
   "retry": "Try again",
-  "checked": "Last checked at {{time}}"
+  "checked": "Last checked at {{time}}",
+  "languages": {
+    "de-AT": "Deutsch (Österreich)",
+    "en": "English"
+  }
 }
