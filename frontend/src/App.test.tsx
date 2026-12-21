@@ -28,38 +28,58 @@ it("supports browser defaults and complete translations", () => {
 it("renders the shell and translates the page without rechecking health", async () => {
   selectLanguage("en");
   const request = vi.fn().mockResolvedValue(Response.json({ status: "ok" }));
-  vi.stubGlobal("fetch", request);
+  vi.stubGlobal("fetch", (url: string, options: RequestInit) =>
+    url === "/api/households"
+      ? Promise.resolve(Response.json([]))
+      : request(url, options),
+  );
   render(<App />);
   expect(screen.getByRole("banner").textContent).toContain(en.brand);
-  expect(screen.getByRole("heading").textContent).toBe(en.heading);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    en.heading,
+  );
   expect(screen.getByRole("main").textContent).toContain(en.privacy);
   expect(screen.getByRole("status").textContent).toContain(en.checking);
   await screen.findByText(en.online);
   expect(request).toHaveBeenCalledWith("/api/health", expect.anything());
-  fireEvent.change(screen.getByRole("combobox"), {
-    target: { value: "de-AT" },
-  });
+  fireEvent.change(
+    screen.getByRole("combobox", {
+      name: document.documentElement.lang === "en" ? en.language : de.language,
+    }),
+    {
+      target: { value: "de-AT" },
+    },
+  );
   await screen.findByText(de.online);
   expect(
     preferredLanguage(window.localStorage.getItem("togetherly.language"), "en"),
   ).toBe("de-AT");
   expect(document.documentElement.lang).toBe("de-AT");
-  expect(screen.getByRole("heading").textContent).toBe(de.heading);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    de.heading,
+  );
   expect(screen.getByRole("main").textContent).toContain(de.privacy);
-  fireEvent.change(screen.getByRole("combobox"), { target: { value: "en" } });
+  fireEvent.change(
+    screen.getByRole("combobox", {
+      name: document.documentElement.lang === "en" ? en.language : de.language,
+    }),
+    { target: { value: "en" } },
+  );
   await screen.findByText(en.online);
-  expect(screen.getByRole("heading").textContent).toBe(en.heading);
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+    en.heading,
+  );
   expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("allows retry after a failed health check", async () => {
   selectLanguage("en");
-  vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockRejectedValueOnce(new Error())
-      .mockResolvedValue(Response.json({ status: "ok" })),
+  const health = vi
+    .fn()
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValue(Response.json({ status: "ok" }));
+  vi.stubGlobal("fetch", (url: string) =>
+    url === "/api/health" ? health() : Promise.resolve(Response.json([])),
   );
   render(<App />);
   await screen.findByText(en.offline);
