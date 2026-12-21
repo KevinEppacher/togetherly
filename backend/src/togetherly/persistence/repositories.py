@@ -242,3 +242,59 @@ def import_history(
             first is not None and last is not None and first <= row.booking_date <= last
         )
         yield mappers.transaction_from_row(row), complete
+
+
+def households(session: Session) -> list[Household]:
+    return [
+        mappers.household_from_row(row)
+        for row in session.scalars(
+            select(HouseholdRow).order_by(HouseholdRow.name, HouseholdRow.id)
+        )
+    ]
+
+
+def residents(session: Session, household_id: UUID) -> list[User]:
+    rows = session.scalars(
+        select(UserRow)
+        .join(MemberRow)
+        .where(MemberRow.household_id == household_id)
+        .order_by(UserRow.display_name, UserRow.id)
+    )
+    return [mappers.user_from_row(row) for row in rows]
+
+
+def accounts(session: Session, household_id: UUID) -> list[BankAccount]:
+    rows = session.scalars(
+        select(AccountRow)
+        .where(AccountRow.household_id == household_id)
+        .order_by(AccountRow.display_name, AccountRow.id)
+    )
+    return [mappers.account_from_row(row) for row in rows]
+
+
+def categories(session: Session, household_id: UUID) -> list[Category]:
+    rows = session.scalars(
+        select(CategoryRow)
+        .where(CategoryRow.household_id == household_id)
+        .order_by(CategoryRow.name)
+    )
+    return [mappers.category_from_row(row) for row in rows]
+
+
+def has_imports(session: Session, account: BankAccount) -> bool:
+    return (
+        session.scalar(
+            select(BatchRow.id).where(BatchRow.account_id == account.id).limit(1)
+        )
+        is not None
+    )
+
+
+def update_account(session: Session, account: BankAccount) -> None:
+    session.execute(
+        update(AccountRow)
+        .where(
+            AccountRow.household_id == account.household_id, AccountRow.id == account.id
+        )
+        .values(**mappers.account_to_orm_values(account))
+    )

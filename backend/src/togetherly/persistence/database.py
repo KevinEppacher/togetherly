@@ -24,6 +24,9 @@ def open_engine(path: Path | None = None) -> Engine:
     @event.listens_for(engine, "connect")
     def configure(connection: sqlite3.Connection, _: object) -> None:
         connection.autocommit = True
+        connection.create_function(
+            "casefold", 1, lambda value: (value or "").casefold(), deterministic=True
+        )
         try:
             connection.execute("PRAGMA foreign_keys=ON")
             connection.execute(f"PRAGMA busy_timeout={BUSY_TIMEOUT_MS}")
