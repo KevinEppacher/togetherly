@@ -16,6 +16,11 @@ jobs:
       - run: uv sync --locked --python 3.12
       - run: uv run --locked ruff format --check
       - run: uv run --locked ruff check
+      - name: Verify SQLite migrations
+        run: |
+          export DATABASE_PATH="$RUNNER_TEMP/togetherly.sqlite3"
+          uv run --locked alembic upgrade head
+          uv run --locked alembic check
       - run: uv run --locked pytest
   frontend:
     runs-on: ubuntu-latest
@@ -46,5 +51,26 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/health | grep -q '"status":"ok"'
           curl -fsS http://127.0.0.1:8080/ | grep -q 'id="root"'
           docker compose exec -T togetherly test -w /data
+      - name: Verify migrated storage survives replacement
+        run: |
+          docker compose exec -T togetherly python - <<'PY'
+          import os, sqlite3
+          from pathlib import Path
+          path = Path(os.environ["DATABASE_PATH"])
+          assert path.parent == Path("/data") and path.is_file()
+          with sqlite3.connect(path) as db:
+              assert db.execute("SELECT version_num FROM alembic_version").fetchone()
+              db.execute("SELECT id FROM transactions")
+              db.execute("CREATE TABLE ci_marker (id INTEGER PRIMARY KEY)")
+              db.execute("INSERT INTO ci_marker VALUES (1)")
+          PY
+          docker compose up --force-recreate --wait --wait-timeout 90
+          docker compose exec -T togetherly python - <<'PY'
+          import os, sqlite3
+          with sqlite3.connect(os.environ["DATABASE_PATH"]) as db:
+              assert db.execute("SELECT id FROM ci_marker").fetchone() == (1,)
+              db.execute("DROP TABLE ci_marker")
+          PY
+          curl -fsS http://127.0.0.1:8080/api/health | grep -q '"status":"ok"'
       - if: always()
         run: docker compose down

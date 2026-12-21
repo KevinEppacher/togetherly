@@ -1,0 +1,22 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def as_utc(value: datetime) -> datetime:
+    if not isinstance(value, datetime) or value.utcoffset() is None:
+        raise ValueError("Expected aware application timestamp")
+    return value.astimezone(UTC)
+
+
+def validate_ids(*ids: UUID) -> None:
+    if any(not isinstance(value, UUID) for value in ids):
+        raise ValueError("Invalid identifier")
+
+
+def validate_non_empty_text(value: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Required text must be nonempty")
