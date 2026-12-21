@@ -93,7 +93,15 @@ To add a provider, extend the provider enum and migrate the database provider ch
 
 ## Storage lifecycle
 
-Alembic owns the schema. Docker runs `alembic upgrade head` before starting Uvicorn. Application imports never create tables. Each connection enables foreign keys, WAL for local concurrent readers and a five-second busy timeout. Keep the database on local storage. SQLAlchemy hides bound parameters in errors. Do not log records or file contents.
+Alembic owns the schema. Docker runs `alembic upgrade head` before starting Uvicorn. Application imports never create tables. Each connection enables foreign keys, WAL for local concurrent readers and a five-second busy timeout. Keep the database on local storage.
+
+### Logging boundaries
+
+Development and Docker run Uvicorn with `--no-access-log`. Vite replaces HTTP proxy errors with `api_proxy_failure`. Never log paths, search terms, request or response bodies, CSV rows, transaction descriptions, IBANs, household or account IDs, fingerprints or file hashes.
+
+SQLAlchemy uses `hide_parameters=True` for bound values. Driver messages and SQL text can still contain private data. Keep SQL parameterized and echo disabled. API and import database failures log `persistence_failure` without exception details. Validation and parsing return stable codes. HTTP middleware catches unexpected failures before Starlette can forward tracebacks to Uvicorn, logs `internal_error` and returns a generic 500 if the response has not started.
+
+These controls do not protect browser history, external proxy logs, debug traces or unencrypted SQLite files. Keep the service on loopback until authentication and TLS are available.
 
 Entity-specific functions in `persistence/mappers.py` explicitly map values in both directions. For example, `transaction_to_orm_values(transaction, household_id)` includes the storage-only household key and `transaction_from_row(row)` reconstructs a frozen transaction.
 

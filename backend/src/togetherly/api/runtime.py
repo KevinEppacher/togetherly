@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -5,9 +6,12 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from togetherly.persistence.database import create_session_factory, open_engine
 from togetherly.services.management import AccountConflict
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -24,6 +28,33 @@ def error(status: int, code: str) -> JSONResponse:
     return JSONResponse(
         {"detail": code}, status_code=status, headers={"Cache-Control": "no-store"}
     )
+
+
+class PrivateErrors:
+    """Contain HTTP failures before Starlette re-raises them to the server."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def track_start(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, track_start)
+        except Exception:  # noqa: BLE001 - prevent server traceback disclosure
+            logger.error("internal_error: unexpected HTTP request failure")
+            if not started:
+                await error(500, "internal_error")(scope, receive, send)
 
 
 def install_guards(app: FastAPI) -> None:
@@ -68,8 +99,14 @@ def install_guards(app: FastAPI) -> None:
 
     @app.exception_handler(AccountConflict)
     async def conflict(request: Request, exc: AccountConflict):
-        return error(409, str(exc))
+        code = str(exc)
+        if code not in {"duplicate_iban", "identity_locked"}:
+            code = "account_conflict"
+        return error(409, code)
 
     @app.exception_handler(SQLAlchemyError)
     async def failed(request: Request, exc: Exception):
+        logger.error("persistence_failure: database operation failed")
         return error(500, "persistence_failure")
+
+    app.add_middleware(PrivateErrors)
