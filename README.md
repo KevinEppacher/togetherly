@@ -1,12 +1,12 @@
 # Togetherly
 
-Togetherly is a privacy-first, self-hosted web app for partners to manage shared expenses. The bilingual shell displays server health. The backend now provides an independently tested financial domain and SQLite storage. Authentication, CSV processing, financial endpoints and calculations are still planned.
+Togetherly is a privacy-first, self-hosted web app for partners to manage shared expenses. The bilingual shell displays server health. The backend now provides an independently tested financial domain and SQLite storage. The Python service imports George and Raiffeisen Mein ELBA CSVs. Authentication, upload endpoints, import screens and financial calculations are still planned.
 
 ## Repository
 
 - `backend/` contains the Python 3.12 FastAPI package, Pydantic response types and pytest tests. SQLAlchemy maps domain records to SQLite and Alembic manages the schema.
 - `frontend/` contains React, strict TypeScript, Vite, react-i18next and Vitest. Recharts is installed for future charts.
-- [Synthetic bank fixtures](examples/README.md) cover George and Raiffeisen exports. The backend test suite validates their formats and scenarios. Application imports are still planned.
+- [Synthetic bank fixtures](examples/README.md) cover George and Raiffeisen exports. The backend tests validate the formats, parsers and import behavior.
 - `docs/` contains the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 - `docker/` contains the Dockerfile, its build context exclusions and the Compose configuration.
 - `.github/workflows/` validates both applications and the Docker deployment.
@@ -59,16 +59,37 @@ From `backend/`, run `uv run alembic upgrade head` before local startup and afte
 
 For a **disposable test database only**, `uv run alembic downgrade base` drops all application tables. Never downgrade production financial data. Back up the database before upgrades. Stop the service before copying the database and any WAL sidecars.
 
-The repository layer stores EUR cents, user profiles, households, accounts, categories, file digests and normalized transactions. It rejects duplicate file hashes per account. Overlap detection between different files is planned with the importers. See [architecture](docs/architecture.md) for invariants and session ownership.
+The repository layer stores EUR cents, user profiles, households, accounts, categories, file digests and normalized transactions. It rejects duplicate file hashes per account. Migration 0002 adds nullable complete-period bounds and a separate secondary source date. Existing batches retain unknown coverage. Migration `0003` adds an immutable George routing digest without backfilling older records. Overlaps with those older George records require review unless the file is an exact repeat. See [architecture](docs/architecture.md) for invariants and session ownership.
 
 ### Development databases created before the description fix
 
-The unmerged revision `0001` was edited to allow empty and whitespace-only descriptions. SQLite still requires a non-null string. A database already marked `0001` retains the old check because Alembic will skip that revision. Rebuilding the image alone will leave the check in place.
+The initial revision `0001` was edited to allow empty and whitespace-only descriptions. SQLite still requires a non-null string. A database already marked `0001` retains the old check because Alembic will skip that revision. Rebuilding the image alone will leave the check in place.
 
 1. Stop all writers and back up the original database and sidecars privately. Leave the original intact.
 2. Choose a **new, unused** database path. For example, from `backend/` run `DATABASE_PATH=data/review.sqlite3 uv run alembic upgrade head` after confirming the path is unused. For Docker, configure a new filename under `/data` and let startup initialize it.
 3. If retaining records, use a local SQLite client to copy rows from a read-only backup into the new schema in a single transaction with foreign keys enabled. Copy users, households, household_members, categories, bank_accounts, import_batches and transactions in that order. Keep the new schema, triggers and Alembic version. Compare row counts, verify `PRAGMA integrity_check` returns `ok` and `PRAGMA foreign_key_check` returns no rows.
 4. Point the application at the verified file with `DATABASE_PATH`. Keep the old file for rollback. Never use a downgrade to transfer financial data.
+
+## Local bank ingestion
+
+After upgrading the database, use the Python API with a committed household and active account. The caller supplies their UUIDs and the original CSV bytes. No HTTP endpoint or account setup UI is available.
+
+```python
+from togetherly.persistence.database import create_session_factory, open_engine
+from togetherly.services.bank_import import import_statement
+
+engine = open_engine()
+try:
+    result = import_statement(
+        create_session_factory(engine), household_id, account_id, content
+    )
+finally:
+    engine.dispose()
+```
+
+By default, coverage is unknown. A shared booking day requires review unless this is an exact file repeat. Only pass `coverage=CompleteCoverage(start, end)` from `togetherly.importers` when the export includes every booking on every date in that inclusive range, including days without bookings. Use calendar dates. See [ingestion guarantees](docs/architecture.md#bank-ingestion) before relying on automatic matching.
+
+Check the outcome and warnings. An exact repeat retains the original batch and returns `coverage_not_updated` if a different coverage period was requested. Review-required and rejected files write nothing. Raiffeisen exports and George accounts without a registered IBAN require the caller to confirm ownership independently. Keep statement bytes and results private.
 
 ## Privacy
 

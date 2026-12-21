@@ -1,6 +1,6 @@
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
 
@@ -58,12 +58,20 @@ class ImportBatch:
     account_id: UUID
     bank_provider: BankProvider
     file_sha256: str
+    coverage_start: date | None = None
+    coverage_end: date | None = None
     imported_at: datetime = field(default_factory=utc_now)
 
     id: UUID = field(default_factory=uuid4)
 
     def __post_init__(self) -> None:
         validate_ids(self.id, self.account_id)
+        if (self.coverage_start is not None or self.coverage_end is not None) and (
+            type(self.coverage_start) is not date
+            or type(self.coverage_end) is not date
+            or self.coverage_start > self.coverage_end
+        ):
+            raise ValueError("Invalid complete coverage")
         validate_provider(self.bank_provider)
         object.__setattr__(self, "imported_at", as_utc(self.imported_at))
         if not isinstance(self.file_sha256, str) or not re.fullmatch(

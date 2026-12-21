@@ -1,11 +1,9 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, timezone
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
-from alembic.config import Config
 from sqlalchemy import delete, inspect, update
 from sqlalchemy.exc import IntegrityError
 
@@ -21,32 +19,13 @@ from togetherly.models import (
 )
 from togetherly.persistence import mappers
 from togetherly.persistence import repositories as repo
-from togetherly.persistence.database import create_session_factory, open_engine
+from togetherly.persistence.database import create_session_factory
 from togetherly.persistence.models import (
     AccountRow,
     CategoryRow,
     TransactionRow,
     UserRow,
 )
-
-
-@pytest.fixture
-def config(tmp_path, monkeypatch):
-    path = tmp_path / "nested" / "test.sqlite3"
-    monkeypatch.setenv("DATABASE_PATH", str(path))
-    cfg = Config(str(Path(__file__).parents[1] / "alembic.ini"))
-    cfg.attributes["database_path"] = path
-    return cfg
-
-
-@pytest.fixture
-def engine(config):
-    command.upgrade(config, "head")
-    db = open_engine()
-    try:
-        yield db
-    finally:
-        db.dispose()
 
 
 def test_migration_lifecycle(engine, config):
@@ -331,3 +310,30 @@ def test_category_mapper_keeps_display_name_separate_from_comparison_key():
     row = CategoryRow(**mappers.category_to_orm_values(category))
     assert row.normalized_name == "strasse"
     assert mappers.category_from_row(row) == category
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    ["", "a" * 63, "a" * 65, "z" * 64, "F" * 64, "a" * 64 + "\x00", b"a" * 64],
+)
+def test_invalid_source_metadata_hash_is_rejected_by_domain_and_sqlite(begin, invalid):
+    with pytest.raises(ValueError, match="metadata hash"):
+        replace(transaction, source_metadata_hash=invalid)
+    values = mappers.transaction_to_orm_values(transaction, home.id)
+    values["source_metadata_hash"] = invalid
+    with pytest.raises(IntegrityError), begin() as session:
+        session.execute(TransactionRow.__table__.insert(), values)
+
+
+@pytest.mark.parametrize("digest", [None, "ab" * 32])
+def test_source_metadata_round_trip_and_immutability(begin, digest):
+    original = replace(transaction, source_metadata_hash=digest)
+    with begin() as session:
+        repo.add_transactions(session, home.id, [original])
+    with pytest.raises(IntegrityError), begin() as session:
+        session.execute(update(TransactionRow).values(source_metadata_hash="cd" * 32))
+    with begin() as session:
+        repo.assign_category(session, home.id, original.id, None)
+        assert repo.get_transaction(session, home.id, original.id) == replace(
+            original, category_id=None
+        )

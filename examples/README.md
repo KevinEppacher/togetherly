@@ -18,6 +18,10 @@ George: UTF-16 little-endian BOM, comma delimiter, quoted fields, 13 exact heade
 
 Raiffeisen: UTF-8 BOM, semicolon delimiter, no header, six columns, DD.MM.YYYY dates, decimal comma without grouping, a timestamp with milliseconds separated by a colon. Merchant details are embedded in German transaction text. The exact meaning of the secondary date and timestamp remains unverified. Keep them separate without inventing timezone data.
 
+### March rent correction
+
+Both housing samples originally placed the `Miete März` payment in January. The George booking date is now 03.03.2026. The Raiffeisen primary date, secondary date and timestamp date are now 04.03.2026. The day numbers, amounts and time of day are unchanged. This fixture-only correction keeps the January, February and March rent sequence coherent.
+
 ## Coordinated monthly scenarios
 
 Both monthly statements represent September 2026 and contain 21 records each.
@@ -36,6 +40,6 @@ Never replace these files with private exports. Keep real data, local databases,
 
 The 34 files contain 204 synthetic rows. Each bank contributes 81 independent scenario rows and 21 monthly statement rows. Both formats use signed EUR amounts with two decimal places. George uses a decimal comma and periods for thousands. The Raiffeisen columns are primary date, description, secondary date, amount, currency and source timestamp (`DD.MM.YYYY HH:MM:SS:mmm`).
 
-From `backend/`, run `uv run pytest tests/test_bank_fixtures.py` after installing the locked development dependencies. The regular pytest CI job runs these checks too. Validation uses local files only and requires no server or database. It checks export structure and selected scenario facts. Production importers and reconciliation are future work.
+From `backend/`, run `uv run pytest tests/test_bank_fixtures.py` after installing the locked development dependencies. The regular pytest CI job runs these checks too. Validation uses local files only and requires no server or database. It checks export structure and selected scenario facts. Separate parser and SQLite tests exercise the backend import service. Upload screens and reconciliation are still planned.
 
 To extend the collection, create fictional data independently and review every field, including free text and references. Never copy or redact a private export for use here. Preserve the bank encoding, BOM, quoting and line endings. Document which scenarios are independent or coordinated, update the explicit test inventory and counts, and add an exact root-relative exception in `.gitignore` for each reviewed CSV. Check the staged paths and run the suite. Keep ZIP archives and fixtures out of Docker builds.
