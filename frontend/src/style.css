@@ -439,3 +439,83 @@ dialog::backdrop {
     font-size: 1.65rem;
   }
 }
+.periods,
+.metrics,
+.category-edit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr));
+  gap: 1rem;
+  align-items: center;
+}
+.periods {
+  grid-template-columns: auto 1fr;
+}
+.periods form.line {
+  align-items: end;
+  justify-content: start;
+}
+.workspace .settlement-card {
+  background: #154c40;
+  color: #fff;
+}
+.workspace .settlement-card a {
+  color: #d3f7de;
+}
+.reimbursement {
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.metrics div {
+  padding: 1rem;
+  background: #edf5ef;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.metrics strong,
+.expenses small {
+  display: block;
+  margin-top: 0.4rem;
+}
+.metrics strong {
+  font-size: 1.12rem;
+  font-variant-numeric: tabular-nums;
+}
+.swatch {
+  display: inline-block;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 3px;
+  margin-right: 0.45rem;
+}
+.workspace .expenses td:first-child {
+  min-width: 60px;
+}
+.expenses td,
+.source-text {
+  overflow-wrap: anywhere;
+}
+.source-text {
+  min-width: 180px;
+  white-space: pre-wrap;
+}
+.preview {
+  max-height: 300px;
+  overflow: auto;
+}
+.workspace .category-edit {
+  grid-template-columns: 1fr 2fr 1fr auto;
+}
+@media (min-width: 950px) {
+  .decisions {
+    position: sticky;
+    top: 0.3rem;
+    z-index: 2;
+  }
+}
+@media (max-width: 850px) {
+  .periods,
+  .workspace .category-edit {
+    grid-template-columns: 1fr;
+  }
+}

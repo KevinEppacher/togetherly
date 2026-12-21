@@ -25,6 +25,7 @@ from togetherly.importers.deduplication import match_complete, match_partial
 from togetherly.importers.normalization import validate_size
 from togetherly.models import BankAccount, BankProvider, ImportBatch, Transaction
 from togetherly.persistence import repositories as repo
+from togetherly.services.decisions import classify
 
 
 class ImportOutcome(StrEnum):
@@ -131,6 +132,7 @@ def _store_new_batch(
         account.household_id,
         [to_transaction(record, batch) for record in match.additions],
     )
+    classify(session, account.household_id, batch=batch.id)
     return replace(
         result,
         outcome=ImportOutcome.IMPORTED,

@@ -100,38 +100,49 @@ it("uses the preference only at entry and stays in the URL household after anoth
   expect(window.localStorage.getItem("togetherly.household")).toBe("other");
 });
 
-it.each(["", "accounts", "import", "transactions", "history"])(
-  "opens the %s section without storage",
-  async (section) => {
-    vi.stubGlobal("localStorage", undefined);
-    const base = "/households/one";
-    const path = section ? base + "/" + section : base;
-    openApp(path);
-    const nav = await screen.findByRole("navigation");
-    expect(
-      nav.querySelector('[aria-current="page"]')?.getAttribute("href"),
-    ).toBe(path);
-    expect(
-      Array.from(nav.querySelectorAll("a"), (link) =>
-        link.getAttribute("href"),
-      ),
-    ).toEqual([
-      base,
+it.each([
+  "",
+  "accounts",
+  "import",
+  "transactions",
+  "history",
+  "settings",
+  "settlement",
+  "settlements",
+  "rules",
+  "review",
+])("opens the %s section without storage", async (section) => {
+  vi.stubGlobal("localStorage", undefined);
+  const base = "/households/one";
+  const path = section ? base + "/" + section : base;
+  openApp(path);
+  const nav = await screen.findByRole("navigation");
+  expect(nav.querySelector('[aria-current="page"]')?.getAttribute("href")).toBe(
+    path,
+  );
+  expect(
+    Array.from(nav.querySelectorAll("a"), (link) => link.getAttribute("href")),
+  ).toEqual([
+    base,
+    base + "/transactions",
+    base + "/review",
+    base + "/settlement",
+    base + "/settlements",
+    base + "/rules",
+    base + "/accounts",
+    base + "/import",
+    base + "/history",
+    base + "/settings",
+  ]);
+  if (section === "import")
+    expect((await screen.findByText(en.needAccount)).getAttribute("href")).toBe(
       base + "/accounts",
-      base + "/import",
-      base + "/transactions",
-      base + "/history",
-    ]);
-    if (section === "import")
-      expect(
-        (await screen.findByText(en.needAccount)).getAttribute("href"),
-      ).toBe(base + "/accounts");
-    if (!section)
-      expect((await screen.findByText(en.setup)).getAttribute("href")).toBe(
-        "/setup",
-      );
-  },
-);
+    );
+  if (!section)
+    expect((await screen.findByText(en.setup)).getAttribute("href")).toBe(
+      "/setup",
+    );
+});
 
 it.each([
   "/households/missing/history",

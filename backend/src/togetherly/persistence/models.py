@@ -166,3 +166,49 @@ class TransactionRow(Row, Base):
         Index("ix_transaction_account_date", "account_id", "booking_date", "id"),
         Index("ix_transaction_household_date", "household_id", "booking_date", "id"),
     )
+
+
+class ExpenseSettingsRow(Base):
+    __tablename__ = "expense_settings"
+    household_id: Mapped[UUID] = mapped_column(
+        ForeignKey("households.id"), primary_key=True
+    )
+    minimum: Mapped[str]
+
+
+class RuleRow(Row, Base):
+    __tablename__ = "expense_rules"
+    household_id: Mapped[UUID] = mapped_column(ForeignKey("households.id"))
+    definition: Mapped[str]
+
+
+class DecisionRow(Base):
+    __tablename__ = "expense_decisions"
+    transaction_id: Mapped[UUID] = mapped_column(
+        ForeignKey("transactions.id"), primary_key=True
+    )
+    category_id: Mapped[UUID] = mapped_column(ForeignKey("categories.id"))
+    category_source: Mapped[str]
+    allocation: Mapped[str]
+    allocation_source: Mapped[str]
+    refund_of: Mapped[UUID | None] = mapped_column(ForeignKey("transactions.id"))
+
+
+class SettlementRow(Row, Base):
+    __tablename__ = "settlements"
+    household_id: Mapped[UUID] = mapped_column(ForeignKey("households.id"))
+    created_at: Mapped[str]
+    start: Mapped[date]
+    end: Mapped[date]
+    previous: Mapped[UUID | None] = mapped_column(
+        ForeignKey("settlements.id"), unique=True
+    )
+    report: Mapped[str]
+
+
+class CompletionRow(Base):
+    __tablename__ = "settlement_completions"
+    settlement_id: Mapped[UUID] = mapped_column(
+        ForeignKey("settlements.id"), primary_key=True
+    )
+    settled_at: Mapped[str]

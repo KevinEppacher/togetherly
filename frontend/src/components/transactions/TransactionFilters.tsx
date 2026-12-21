@@ -1,3 +1,4 @@
+import { label } from "../../domain/expenses";
 import { useTranslation } from "react-i18next";
 import type { Workspace } from "../../workspace";
 import { Feedback } from "../Feedback";
@@ -100,7 +101,7 @@ export function TransactionFilters({
               <option value="">{t("all")}</option>
               {options.map((item) => (
                 <option key={item.id} value={item.id}>
-                  {item.name}
+                  {label(t, item)}
                 </option>
               ))}
             </select>

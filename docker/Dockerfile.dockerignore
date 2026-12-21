@@ -16,7 +16,12 @@
 !backend/migrations/versions/*.py
 !backend/src/**/*.py
 **/*.test.*
+data/
 **/data/**
+**/*.sqlite*
+**/*.db*
+**/*-wal
+**/*-shm
 **/uploads/**
 **/backups/**
 **/.env*

@@ -5,10 +5,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from togetherly.persistence import repositories as repo
 from togetherly.persistence.database import create_session_factory, open_engine
+from togetherly.services.decisions import classify
 from togetherly.services.management import AccountConflict
 
 logger = logging.getLogger(__name__)
@@ -19,6 +22,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = open_engine(app.state.database_path)
     app.state.sessions = create_session_factory(engine)
     try:
+        try:
+            if inspect(engine).has_table("expense_decisions"):
+                with app.state.sessions.begin() as session:
+                    repo.reserve_import_writer(session)
+                    for home in repo.households(session):
+                        classify(session, home.id)
+        except (ValueError, SQLAlchemyError, LookupError):
+            raise RuntimeError("expense_initialization_failed") from None
         yield
     finally:
         engine.dispose()

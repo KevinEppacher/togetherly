@@ -1,9 +1,14 @@
 export const sections = [
   "",
+  "transactions",
+  "review",
+  "settlement",
+  "settlements",
+  "rules",
   "accounts",
   "import",
-  "transactions",
   "history",
+  "settings",
 ] as const;
 export type HouseholdSection = (typeof sections)[number];
 

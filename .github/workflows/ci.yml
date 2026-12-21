@@ -45,12 +45,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Prepare private SQLite bind mount
+        run: sudo install -d -m 0700 -o 10001 -g 10001 ../data
       - run: docker compose build
       - run: docker compose up --wait --wait-timeout 90
       - run: |
           curl -fsS http://127.0.0.1:8080/api/health | grep -q '"status":"ok"'
           curl -fsS http://127.0.0.1:8080/ | grep -q 'id="root"'
           docker compose exec -T togetherly test -w /data
+          sudo test -s ../data/togetherly.sqlite3
+          test "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}}{{end}}{{end}}' togetherly)" = bind
       - name: Verify migrated storage survives replacement
         run: |
           docker compose exec -T togetherly python - <<'PY'

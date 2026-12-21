@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -10,7 +11,7 @@ from togetherly.models import BankProvider, Transaction
 
 from . import repositories as repo
 from .mappers import transaction_from_row
-from .models import AccountRow, BatchRow, TransactionRow
+from .models import AccountRow, BatchRow, DecisionRow, TransactionRow
 
 Magnitude = Annotated[str, Field(pattern=r"^(0|[1-9][0-9]{0,18})$")]
 MAX_MAGNITUDE = 2**63
@@ -63,8 +64,10 @@ def search(
         and not repo.get_category(session, household_id, filters.category_id)
     ):
         raise LookupError
+    category = func.coalesce(DecisionRow.category_id, TransactionRow.category_id)
     query = (
-        select(TransactionRow)
+        select(TransactionRow, category)
+        .outerjoin(DecisionRow, DecisionRow.transaction_id == TransactionRow.id)
         .join(AccountRow, AccountRow.id == TransactionRow.account_id)
         .where(
             TransactionRow.household_id == household_id,
@@ -75,7 +78,7 @@ def search(
         (TransactionRow.account_id, filters.account_id),
         (AccountRow.owner_id, filters.owner_id),
         (AccountRow.bank_provider, filters.provider),
-        (TransactionRow.category_id, filters.category_id),
+        (category, filters.category_id),
         (TransactionRow.import_batch_id, filters.batch_id),
     ]:
         if value is not None:
@@ -114,14 +117,16 @@ def search(
         "counterparty": func.casefold(TransactionRow.counterparty_name),
         "amount": amount,
     }[filters.sort]
-    rows = session.scalars(
+    rows = session.execute(
         query.order_by(
             column.desc() if filters.order == "desc" else column, TransactionRow.id
         )
         .limit(filters.size)
         .offset((filters.page - 1) * filters.size)
     )
-    return total or 0, [transaction_from_row(row) for row in rows]
+    return total or 0, [
+        replace(transaction_from_row(row), category_id=cat) for row, cat in rows
+    ]
 
 
 def history(
