@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 from bank_samples import ALEX, ROBIN, example, george, george_row
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
 from togetherly.main import create_app
 
@@ -52,7 +53,6 @@ def upload(client, url, content, **params):
 
 
 def test_setup_and_privacy(client, monkeypatch):
-    from sqlalchemy.exc import SQLAlchemyError
 
     from togetherly.persistence import repositories
 
@@ -205,3 +205,88 @@ def test_exact_filters_and_details(client):
     assert client.get(records + "?max_minor=100").json()["total"] == 1
     assert client.get(records + "?min_minor=1.1").status_code == 422
     assert client.get(records + "?batch_id=" + str(uuid4())).status_code == 404
+
+
+def test_private_search_validation_and_import(
+    client, caplog: pytest.LogCaptureFixture
+) -> None:
+    from hashlib import sha256
+
+    # TestClient's own HTTP client logs outgoing URLs independently of the server.
+    caplog.set_level("INFO")
+    caplog.set_level("WARNING", logger="httpx")
+    path = setup(client)
+    url = account(client, path)
+    marker = "synthetic-private-description"
+    content = george(george_row(description=marker, amount="invalid"))
+    rejected = upload(client, url, content)
+    assert rejected["errors"][0]["code"] == "invalid_amount"
+    assert marker not in str(rejected)
+    assert ALEX not in str(rejected)
+    search = path + "/transactions"
+    assert client.get(search, params={"q": marker}).status_code == 200
+    for response in (
+        client.get(search, params={"q": marker, "account_id": marker}),
+        client.post(ROOT, json={"name": marker}),
+    ):
+        assert response.status_code == 422
+        assert response.json() == {"detail": "invalid_input"}
+    for value in (
+        marker,
+        ALEX,
+        sha256(content).hexdigest(),
+        path.split("/")[-1],
+        url.split("/")[-1],
+    ):
+        assert value not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("failure", "code"),
+    [(SQLAlchemyError, "persistence_failure"), (RuntimeError, "internal_error")],
+)
+def test_private_request_failure(
+    client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure: type[Exception],
+    code: str,
+) -> None:
+    from togetherly.persistence import queries
+
+    path = setup(client)
+    marker = "synthetic-private-sql-value"
+
+    def fail(*args: object) -> None:
+        raise failure(marker)
+
+    monkeypatch.setattr(queries, "search", fail)
+    response = client.get(path + "/transactions", params={"q": marker})
+    assert response.status_code == 500
+    assert response.json() == {"detail": code}
+    assert response.headers["cache-control"] == "no-store"
+    assert code in caplog.text
+    assert marker not in caplog.text
+    assert path.split("/")[-1] not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+def test_private_import_database_failure(
+    client,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from togetherly.persistence import repositories
+
+    url = account(client, setup(client))
+    marker = "synthetic-private-fingerprint"
+
+    def fail(*args: object) -> None:
+        raise SQLAlchemyError(marker)
+
+    monkeypatch.setattr(repositories, "find_batch_by_digest", fail)
+    result = upload(client, url, george(george_row(description=marker)))
+    assert result["errors"][0]["code"] == "persistence_failure"
+    assert marker not in str(result)
+    assert "persistence_failure: bank import failed" in caplog.text
+    assert marker not in caplog.text

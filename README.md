@@ -19,7 +19,7 @@ Install uv and Node.js 24 with npm. From the repository root, start the API in o
 cd backend
 uv sync --locked
 uv run alembic upgrade head
-uv run uvicorn togetherly.main:app --reload
+uv run uvicorn togetherly.main:app --reload --no-access-log
 ```
 
 Start the UI in another terminal.
@@ -92,6 +92,10 @@ By default, coverage is unknown. A shared booking day requires review unless thi
 Check the outcome and warnings. An exact repeat retains the original batch and returns `coverage_not_updated` if a different coverage period was requested. Review-required and rejected files write nothing. Raiffeisen exports and George accounts without a registered IBAN require the caller to confirm ownership independently. Keep statement bytes and results private.
 
 ## Privacy
+
+Development and Docker disable Uvicorn HTTP access logs because URLs contain household IDs and search terms. Keep `--no-access-log` enabled. The development proxy reports API connection failures without the URL. SQLAlchemy hides bound parameters. Application failures use fixed diagnostic codes without raw exceptions or tracebacks.
+
+Never log request or response bodies, CSV data, descriptions, queries, IBANs, household or account IDs, fingerprints, file hashes or SQL parameters. Browser history and independently configured proxies can still retain URLs. Avoid debug tracing and SQL echo.
 
 Dependency installation and image builds require network access. The running app uses local assets and same-origin requests with no external services or telemetry. Keep real exports, credentials, backups and private data outside the repository. Never enter banking credentials. SQLite storage is unencrypted. Restrict filesystem access to the database, sidecars and backups.
 

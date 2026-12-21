@@ -1,5 +1,6 @@
 """One import owns one session and returns only after commit or rollback."""
 
+import logging
 from dataclasses import dataclass, replace
 from datetime import date
 from enum import StrEnum
@@ -211,4 +212,5 @@ def import_statement(
             errors=(error.issue,),
         )
     except SQLAlchemyError:
+        logging.getLogger(__name__).error("persistence_failure: bank import failed")
         return result.reject("persistence_failure")
