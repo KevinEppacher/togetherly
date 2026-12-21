@@ -1,6 +1,6 @@
 """Call inside create_session_factory(engine).begin(). Writes execute immediately, never commit."""
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from datetime import date
 from uuid import UUID
 
@@ -188,3 +188,57 @@ def list_transactions(
         query.order_by(TransactionRow.booking_date, TransactionRow.id)
     )
     return [mappers.transaction_from_row(row) for row in rows]
+
+
+def reserve_import_writer(session: Session) -> None:
+    """Acquire SQLite's write reservation before any reads, without changing rows."""
+    session.connection().exec_driver_sql("UPDATE import_batches SET id=id WHERE 0")
+
+
+def find_batch_by_digest(
+    session: Session, account_id: UUID, digest: str
+) -> ImportBatch | None:
+    row = session.scalar(
+        select(BatchRow).where(
+            BatchRow.account_id == account_id, BatchRow.file_sha256 == digest
+        )
+    )
+    return mappers.batch_from_row(row) if row else None
+
+
+def prior_booking_ranges(
+    session: Session, household_id: UUID, account_id: UUID, start: date, end: date
+) -> Iterator[tuple[date, date]]:
+    """Include observed days as well as complete periods with empty days."""
+    periods = select(BatchRow.coverage_start, BatchRow.coverage_end).where(
+        BatchRow.account_id == account_id,
+        BatchRow.coverage_start <= end,
+        BatchRow.coverage_end >= start,
+    )
+    days = select(TransactionRow.booking_date, TransactionRow.booking_date).where(
+        TransactionRow.household_id == household_id,
+        TransactionRow.account_id == account_id,
+        TransactionRow.booking_date.between(start, end),
+    )
+    query = periods.union(days).order_by(BatchRow.coverage_start)
+    yield from session.execute(query)
+
+
+def import_history(
+    session: Session, household_id: UUID, account_id: UUID, start: date, end: date
+) -> Iterator[tuple[Transaction, bool]]:
+    query = (
+        select(TransactionRow, BatchRow.coverage_start, BatchRow.coverage_end)
+        .join(BatchRow)
+        .where(
+            TransactionRow.household_id == household_id,
+            TransactionRow.account_id == account_id,
+            TransactionRow.booking_date.between(start, end),
+        )
+        .execution_options(yield_per=500)
+    )
+    for row, first, last in session.execute(query):
+        complete = (
+            first is not None and last is not None and first <= row.booking_date <= last
+        )
+        yield mappers.transaction_from_row(row), complete

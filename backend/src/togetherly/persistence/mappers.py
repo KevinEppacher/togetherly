@@ -147,6 +147,8 @@ def batch_to_orm_values(batch: ImportBatch) -> OrmValues:
     return {
         "account_id": batch.account_id,
         "bank_provider": batch.bank_provider.value,
+        "coverage_start": batch.coverage_start,
+        "coverage_end": batch.coverage_end,
         "file_sha256": batch.file_sha256,
         "imported_at": batch.imported_at.isoformat(),
         "id": batch.id,
@@ -157,6 +159,8 @@ def batch_from_row(row: BatchRow) -> ImportBatch:
     return ImportBatch(
         account_id=row.account_id,
         bank_provider=BankProvider(row.bank_provider),
+        coverage_start=row.coverage_start,
+        coverage_end=row.coverage_end,
         file_sha256=row.file_sha256,
         imported_at=datetime.fromisoformat(row.imported_at),
         id=row.id,
@@ -174,6 +178,7 @@ def transaction_to_orm_values(
         "amount_minor": transaction.amount_minor,
         "currency": transaction.currency,
         "description": transaction.description,
+        "secondary_date": transaction.secondary_date,
         "value_date": transaction.value_date,
         "source_timestamp": transaction.source_timestamp.isoformat()
         if transaction.source_timestamp is not None
@@ -181,6 +186,7 @@ def transaction_to_orm_values(
         "counterparty_name": transaction.counterparty_name,
         "counterparty_iban": transaction.counterparty_iban,
         "source_reference": transaction.source_reference,
+        "source_metadata_hash": transaction.source_metadata_hash,
         "category_id": transaction.category_id,
         "id": transaction.id,
         "created_at": transaction.created_at.isoformat(),
@@ -195,6 +201,7 @@ def transaction_from_row(row: TransactionRow) -> Transaction:
         amount_minor=row.amount_minor,
         currency=row.currency,
         description=row.description,
+        secondary_date=row.secondary_date,
         value_date=row.value_date,
         source_timestamp=datetime.fromisoformat(row.source_timestamp)
         if row.source_timestamp is not None
@@ -202,6 +209,7 @@ def transaction_from_row(row: TransactionRow) -> Transaction:
         counterparty_name=row.counterparty_name,
         counterparty_iban=row.counterparty_iban,
         source_reference=row.source_reference,
+        source_metadata_hash=row.source_metadata_hash,
         category_id=row.category_id,
         id=row.id,
         created_at=datetime.fromisoformat(row.created_at),

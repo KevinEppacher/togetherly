@@ -34,15 +34,62 @@ erDiagram
 - A household sets the currency and reporting timezone, initially EUR and Europe/Vienna by default. A unique membership links each user and household without a size limit.
 - Each account owner must be a household member. George and Raiffeisen are stable provider identifiers. Optional account IBANs are uppercased with whitespace removed and unique per household. Normalization does not verify bank validity.
 - A category preserves its exact name. The mapper derives a household-unique comparison key by trimming outer whitespace and applying Unicode case folding. An optional lowercase system key identifies a built-in category independently of translation. No catalog or sharing policy is implied.
-- An import batch records a provider, account, import time and lowercase SHA-256 digest. The future importer must hash the original file bytes. A repeated digest for the same account fails. No filenames, paths or source files are stored.
+- An import batch records a provider, account, import time and lowercase SHA-256 digest. The digest covers the original file bytes and is unique per account. No filenames, paths or source files are stored.
 
 ## Transaction lifecycle
 
 A transaction belongs to one account and a matching batch. Composite foreign keys enforce provider, membership and batch relationships. The storage row also carries the household ID so SQLite can enforce that both account and optional category belong to that household. Account and category archival preserves history. Referenced parents cannot be deleted.
 
-EUR amounts are signed 64-bit integer cents. Conversion accepts finite Decimal values with at most two fractional digits and never rounds. Negative values represent outflows and positive values inflows. Neither sign implies a sharing or income decision. Identical dates, amounts and counterparties are legitimate. Detection of overlapping exports belongs to future importers.
+EUR amounts are signed 64-bit integer cents. Conversion accepts finite Decimal values with at most two fractional digits and never rounds. Negative values represent outflows and positive values inflows. Neither sign implies a sharing or income decision. Identical dates, amounts and counterparties are legitimate. Overlap matching preserves their multiplicity.
 
 The domain and a SQLite update trigger protect imported facts. Only the optional category assignment can change on an existing transaction. Descriptions must be strings. Empty and whitespace-only strings are valid, including blank George Buchungs-Details fields. Descriptions and counterparty fields remain verbatim. Booking and value dates are calendar dates. Application timestamps use aware UTC datetimes serialized as ISO text with an explicit offset. Source timestamps retain supplied offsets or remain naive. Bank-specific timezone and timestamp meanings are unverified. Future reports will use household timezones.
+
+## Bank ingestion
+
+### Parsing and normalization
+
+The framework-independent `BankImporter` protocol exposes a provider and `parse(content, limits=...)`. It returns an immutable `ParsedStatement` with a tuple of `ParsedRecord` values. IDs and categories are absent. `parse_statement` selects a candidate from the BOM and validates the whole export, including the delimiter and row shape. `detect_provider` performs the same validation without relying on filenames. An explicit provider must agree with the content and account.
+
+- `GeorgeCSVImporter` reads UTF-16 LE with BOM, comma-separated fields and 13 named headers. It rejects missing, additional or repeated columns. Source account names and whitespace-free uppercase IBANs must agree across rows. The partner name, partner IBAN and original details are preserved, with absent partner fields mapped to null. Only a digest of additional routing fields crosses the parser boundary.
+- `RaiffeisenCSVImporter` reads UTF-8 with BOM, semicolon-separated records and six fields without a header. The primary date is the booking date. The unverified secondary date is stored as `secondary_date`, independently of `value_date`. The colon-delimited millisecond timestamp is stored without a timezone. The whole German description is preserved. No counterparty or reference is inferred from free text.
+- Both use strict DD.MM.YYYY dates and signed EUR amounts with a decimal comma and two digits. Only George accepts period grouping. Decimal conversion rejects invalid precision and signed 64-bit overflow. Both leave the value date and source reference unset.
+- Parsing stays in memory. `ImportLimits` defaults to 8 MiB and 25,000 data records per file. Python's CSV field limit also applies. Errors expose stable codes, optional one-based logical record positions (including George's header) and field identifiers. Never log inputs, parsed objects or account identifiers.
+
+### George routing metadata
+
+George rows carry a SHA-256 discriminator over the compact UTF-8 JSON array `["george-routing-v1", partner_account, routing_code, bic]`, with no ASCII escaping or padding between elements. The fields come from `Partner Kontonummer`, `Bankleitzahl` and `BIC/SWIFT`, respectively, even when a partner IBAN exists. The parser removes whitespace from each identifier, uppercases the BIC and preserves leading zeros. Array positions separate fields regardless of CSV quoting, delimiters, line endings or row order. The original description is untouched.
+
+Empty identifiers are empty strings. Even three empty fields yield a digest, distinguishing observed blanks from missing historical data. `Empfänger-Überprüfung` and `Diese IBAN ist registriert auf` describe verification or registration state that can change independently of the payment, so they are excluded.
+
+Only `source_metadata_hash` is stored for these three identifiers. It is an optional, immutable 64-character lowercase hexadecimal value with no uniqueness constraint. It cannot verify a bank transaction ID. Treat it as sensitive because deterministic hashes can link records and low-entropy identifiers may be guessed. Never log routing data, transaction fingerprints or metadata hashes.
+
+### Atomic import and identity
+
+`services.bank_import.import_statement` accepts a session factory, household and account IDs, raw bytes and optional provider, coverage and limits. It owns a fresh transaction. The first SQL statement is a zero-row UPDATE that reserves SQLite's writer lock before any reads. This serializes account checks, digest lookup, parsing, overlap analysis and writes across processes using the database. Large files can delay other writers. Lock timeouts and SQLAlchemy failures return `persistence_failure` after rollback. Repository functions never commit. The database retains its unique account/digest constraint.
+
+The account must be active in the specified household and match the provider and currency. George source IBANs must match a registered IBAN. Without one, or for Raiffeisen where the account IBAN is absent from the file, the caller chooses the account and receives `ownership_unverified`. Matching an IBAN establishes consistency only. No account is created or modified.
+
+Exact repeats use SHA-256 of the original bytes scoped to the account. They are revalidated for ownership and counts and return the original batch without revising its coverage. A distinct accepted file receives a new batch, even when all its records already exist.
+
+### Overlap policy
+
+Coverage defaults to unknown. `CompleteCoverage(start, end)` declares every booking day in an inclusive interval complete. The caller must know this independently. Every row must fall inside the interval. Empty files are rejected. The service never infers completeness from record extrema.
+
+- Unknown coverage compares only observed booking days against prior observed days and declared complete intervals, including empty days. Any intersection requires review. A new complete interval containing historical rows of unknown coverage also requires review. Migration 0002 leaves prior coverage and secondary dates null.
+- For complete snapshots, matching is account-scoped by the history query. The v2 fingerprint is SHA-256 of compact UTF-8 JSON with no ASCII escaping, separators comma and colon, and the following ordered array. `["v2", provider, booking_date, secondary_date, amount_minor, currency, description, counterparty_name, counterparty_iban, source_timestamp, source_reference, source_metadata_hash]`. Dates and timestamps use Python ISO format. Missing values are JSON null. No UUID, category or import time participates. Fingerprints are recomputed from immutable facts using the existing account/date index and are never unique constraints.
+- Revision `0003` adds the nullable hash with a format check and an update trigger. Upgrading from `0002` leaves existing rows untouched. V1 omitted the final field. There are no persisted matching keys to rewrite. Raiffeisen records consistently use null and can be compared using v2. Complete overlaps with historical George rows lacking a hash require review (`ambiguous_overlap`). A changed routing digest that removes a previous occurrence produces a conflicting snapshot. Exact file repeats still use the original file digest.
+- Each previous occurrence consumes one matching incoming occurrence. Two identical payments followed by a complete snapshot of three add one payment. Missing occurrences, changed records and omitted previously populated days cause `conflicting_snapshot`. A changed timestamp can therefore require review. Timestamps are neither unique IDs nor assumed stable. Equal normalized facts cannot prove real-world identity. Never discard historical rows to resolve a discrepancy.
+
+### Results and extension
+
+`ImportResult` contains the account and provider, optional batch ID, verification status, warnings, errors and booking bounds. Total and bounds describe a fully parsed file. Parsing stops at the first error, with zero total and no bounds if incomplete. Invalid count is one for a record-positioned failure and zero for file or account failures.
+
+- `imported` counts newly committed rows and matched duplicates.
+- `already_imported` counts every row as a duplicate and writes nothing. It returns the original batch ID and `duplicate_file`. A different explicit coverage request also produces `coverage_not_updated`, including when the original coverage was unknown. Omitted or identical coverage produces no extra warning. An exact repeat never applies a new declaration.
+- `review_required` reports incoming rows on uncertain dates and separately counts missing historical occurrences from complete snapshots. A missing day can have zero incoming rows. No candidates are committed or counted as duplicates.
+- `rejected` reports errors and zero imported rows. Neither review nor rejection retains a pending batch. Review tooling is planned.
+
+To add a provider, extend the provider enum and migrate the database provider check. Implement the protocol, add deterministic format selection and reject ambiguous candidates. Define account verification, source metadata and fingerprint compatibility before enabling writes. Add reviewed synthetic examples, parser tests and persistence, overlap and concurrency tests.
 
 ## Storage lifecycle
 
@@ -52,4 +99,4 @@ Entity-specific functions in `persistence/mappers.py` explicitly map values in b
 
 Use `open_engine()` with DATABASE_PATH or an explicit test path. The caller owns the engine and disposes it on shutdown. Create a session factory with `create_session_factory(engine)` and use `with factory.begin() as session:` per unit of work. Repository functions execute without committing. Register a batch and insert its transactions in one block. Let failures escape the block for atomic rollback. Household queries can filter by account and inclusive booking dates and order by booking date then UUID.
 
-Future bank adapters will remain isolated from classification, review, sharing rules and settlement logic. Manual decisions will override automatic rules. Audit history and snapshots of rule inputs will support reproducible settlements.
+Bank adapters remain isolated from classification, review, sharing rules and settlement logic. Manual decisions will override automatic rules. Audit history and snapshots of rule inputs will support reproducible settlements.

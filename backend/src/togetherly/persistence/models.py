@@ -104,7 +104,14 @@ class BatchRow(Row, Base):
     bank_provider: Mapped[str]
     file_sha256: Mapped[str]
     imported_at: Mapped[str]
+    coverage_start: Mapped[date | None]
+    coverage_end: Mapped[date | None]
     __table_args__ = (
+        CheckConstraint(
+            "(coverage_start IS NULL AND coverage_end IS NULL) OR "
+            "(coverage_start IS NOT NULL AND coverage_end IS NOT NULL AND coverage_start <= coverage_end)",
+            name="ck_complete_coverage",
+        ),
         ForeignKeyConstraint(
             ["account_id", "bank_provider"],
             ["bank_accounts.id", "bank_accounts.bank_provider"],
@@ -123,6 +130,7 @@ class TransactionRow(Row, Base):
     account_id: Mapped[UUID]
     import_batch_id: Mapped[UUID]
     booking_date: Mapped[date]
+    secondary_date: Mapped[date | None]
     value_date: Mapped[date | None]
     source_timestamp: Mapped[str | None]
     amount_minor: Mapped[int]
@@ -131,6 +139,7 @@ class TransactionRow(Row, Base):
     counterparty_iban: Mapped[str | None]
     description: Mapped[str]
     source_reference: Mapped[str | None]
+    source_metadata_hash: Mapped[str | None]
     category_id: Mapped[UUID | None]
     created_at: Mapped[str]
     __table_args__ = (
@@ -147,6 +156,12 @@ class TransactionRow(Row, Base):
             ["categories.id", "categories.household_id"],
         ),
         CheckConstraint("typeof(amount_minor)='integer'"),
+        CheckConstraint(
+            "source_metadata_hash IS NULL OR (typeof(source_metadata_hash)='text' "
+            "AND length(source_metadata_hash)=64 AND instr(source_metadata_hash, char(0))=0 "
+            "AND source_metadata_hash NOT GLOB '*[^0-9a-f]*')",
+            name="ck_source_metadata_hash",
+        ),
         CheckConstraint("currency = 'EUR'"),
         Index("ix_transaction_account_date", "account_id", "booking_date", "id"),
         Index("ix_transaction_household_date", "household_id", "booking_date", "id"),
