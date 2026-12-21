@@ -3,7 +3,7 @@ import { Feedback } from "../Feedback";
 import { useRef, useEffect } from "react";
 import { accountInfo, type Workspace } from "../../workspace";
 import { transactionDetails } from "../../api/transactions";
-import { batchRoute } from "../../api/routes";
+import { householdRoute, batchRoute } from "../../api/routes";
 import { day, money } from "../../i18n/financial";
 import { useResource } from "../../hooks/useResource";
 export function TransactionDetails({
@@ -59,6 +59,15 @@ export function TransactionDetails({
               </div>
             ))}
           </dl>
+          <a
+            href={
+              householdRoute(data.householdId, "review") +
+              "?status=all&id=" +
+              encodeURIComponent(id)
+            }
+          >
+            {t("review")}
+          </a>
           <a href={batchRoute(data.householdId, item.import_batch_id)}>
             {t("viewBatch")}
           </a>

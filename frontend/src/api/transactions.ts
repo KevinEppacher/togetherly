@@ -1,5 +1,13 @@
-import { list, object, string, nullable, integer, invalid } from "./validation";
-function amount(value: unknown) {
+import {
+  boolean,
+  list,
+  object,
+  string,
+  nullable,
+  integer,
+  invalid,
+} from "./validation";
+export function amount(value: unknown) {
   return typeof value === "string" && /^-?\d+$/.test(value) ? value : invalid();
 }
 const decodeCategories = list(
@@ -7,6 +15,7 @@ const decodeCategories = list(
     id: string(row.id),
     name: string(row.name),
     system_key: nullable(row.system_key),
+    is_active: boolean(row.is_active),
   })),
 );
 

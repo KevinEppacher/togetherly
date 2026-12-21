@@ -14,12 +14,10 @@ services:
       DATABASE_PATH: ${DATABASE_PATH:-/data/togetherly.sqlite3}
       TZ: ${TZ:-Europe/Vienna}
     volumes:
-      - togetherly-data:/data
+      - ../data:/data
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/api/health', timeout=3)"]
       interval: 15s
       timeout: 5s
       start_period: 5s
       retries: 3
-volumes:
-  togetherly-data:

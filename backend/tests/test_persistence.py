@@ -39,6 +39,11 @@ def test_migration_lifecycle(engine, config):
         "import_batches",
         "transactions",
         "alembic_version",
+        "expense_settings",
+        "expense_rules",
+        "expense_decisions",
+        "settlements",
+        "settlement_completions",
     }
     assert len(schema.get_foreign_keys("transactions")) == 3
     assert len(schema.get_indexes("transactions")) == 2

@@ -42,7 +42,7 @@ erDiagram
 - A user has a display name and preferred locale (en or de-AT). Authentication is deferred. The UI still saves language locally until individual profiles are connected.
 - A household sets the currency and reporting timezone, initially EUR and Europe/Vienna by default. A unique membership links each user and household without a size limit.
 - Each account owner must be a household member. George and Raiffeisen are stable provider identifiers. Optional account IBANs are uppercased with whitespace removed and unique per household. Normalization does not verify bank validity.
-- A category preserves its exact name. The mapper derives a household-unique comparison key by trimming outer whitespace and applying Unicode case folding. An optional lowercase system key identifies a built-in category independently of translation. No catalog or sharing policy is implied.
+- A category preserves its exact name. The mapper derives a household-unique comparison key by trimming outer whitespace and applying Unicode case folding. An optional lowercase system key identifies a built-in category independently of translation. System categories use localized labels until renamed. User names are displayed verbatim.
 - An import batch records a provider, account, import time and lowercase SHA-256 digest. The digest covers the original file bytes and is unique per account. No filenames, paths or source files are stored.
 
 ## Transaction lifecycle
@@ -51,7 +51,7 @@ A transaction belongs to one account and a matching batch. Composite foreign key
 
 EUR amounts are signed 64-bit integer cents. Conversion accepts finite Decimal values with at most two fractional digits and never rounds. Negative values represent outflows and positive values inflows. Neither sign implies a sharing or income decision. Identical dates, amounts and counterparties are legitimate. Overlap matching preserves their multiplicity.
 
-The domain and a SQLite update trigger protect imported facts. Only the optional category assignment can change on an existing transaction. Descriptions must be strings. Empty and whitespace-only strings are valid, including blank George Buchungs-Details fields. Descriptions and counterparty fields remain verbatim. Booking and value dates are calendar dates. Application timestamps use aware UTC datetimes serialized as ISO text with an explicit offset. Source timestamps retain supplied offsets or remain naive. Bank-specific timezone and timestamp meanings are unverified. Future reports will use household timezones.
+The domain and a SQLite update trigger protect imported facts. Only the optional category assignment can change on an existing transaction. Descriptions must be strings. Empty and whitespace-only strings are valid, including blank George Buchungs-Details fields. Descriptions and counterparty fields remain verbatim. Booking and value dates are calendar dates. Application timestamps use aware UTC datetimes serialized as ISO text with an explicit offset. Source timestamps retain supplied offsets or remain naive. Bank-specific timezone and timestamp meanings are unverified. Settlement periods use inclusive booking dates.
 
 ## Bank ingestion
 
@@ -96,7 +96,7 @@ Coverage defaults to unknown. `CompleteCoverage(start, end)` declares every book
 - `imported` counts newly committed rows and matched duplicates.
 - `already_imported` counts every row as a duplicate and writes nothing. It returns the original batch ID and `duplicate_file`. A different explicit coverage request also produces `coverage_not_updated`, including when the original coverage was unknown. Omitted or identical coverage produces no extra warning. An exact repeat never applies a new declaration.
 - `review_required` reports incoming rows on uncertain dates and separately counts missing historical occurrences from complete snapshots. A missing day can have zero incoming rows. No candidates are committed or counted as duplicates.
-- `rejected` reports errors and zero imported rows. Neither review nor rejection retains a pending batch. Review tooling is planned.
+- `rejected` reports errors and zero imported rows. Neither review nor rejection retains a pending batch. Ambiguous statement reconciliation remains future work. Expense review operates on committed bookings only.
 
 To add a provider, extend the provider enum and migrate the database provider check. Implement the protocol, add deterministic format selection and reject ambiguous candidates. Define account verification, source metadata and fingerprint compatibility before enabling writes. Add reviewed synthetic examples, parser tests and persistence, overlap and concurrency tests.
 
@@ -116,4 +116,26 @@ Entity-specific functions in `persistence/mappers.py` explicitly map values in b
 
 Use `open_engine()` with DATABASE_PATH or an explicit test path. The caller owns the engine and disposes it on shutdown. Create a session factory with `create_session_factory(engine)` and use `with factory.begin() as session:` per unit of work. Repository functions execute without committing. Register a batch and insert its transactions in one block. Let failures escape the block for atomic rollback. Household queries can filter by account and inclusive booking dates and order by booking date then UUID.
 
-Bank adapters remain isolated from classification, review, sharing rules and settlement logic. Manual decisions will override automatic rules. Audit history and snapshots of rule inputs will support reproducible settlements.
+## Shared expenses
+
+Revision `0004` adds five tables without rewriting transaction facts. Household setup and application startup seed missing catalog entries. Startup classifies previously unprocessed bookings. New imports write decisions in the import transaction. The transaction queries use the decision category and fall back to the original assignment. Unchanged bytes, duplicate detection and import verification stay in the bank layer.
+
+### Classification and review
+
+Local word matches suggest categories such as groceries for BILLA and SPAR. No merchant suggestion implies a shared obligation. Review stores manual category and allocation independently. A learned rule starts with editable exact counterparty or description text. Matching case-folds and collapses whitespace. Contains matching is opt-in. The preview includes manual matches so users can inspect scope.
+
+Rule evaluation compares active account, owner and household matches in that order, independently for each field. Category-only rules do not supply a financial decision. Incompatible winners at the same scope return to review. Automatic decisions retain rule names or conflict reasons even after editing or removing the rule. Only explicit re-evaluation changes existing automatic decisions. Manual fields are protected. Archiving retains prior category IDs and requires deactivating dependent rules first.
+
+### Financial calculation
+
+The household minimum defaults to 1,000 cents. Known income, registered household IBAN transfers and recognized internal movements are outside settlement. An uncertain outgoing transfer needs manual confirmation before inclusion. Positive amounts never enter automatically. The minimum applies per outgoing expense before manual allocations and rules. Explicit exclusions and smaller expenses stay visible. Missing categories or responsibilities require review. The calculation requires exactly two member IDs.
+
+The account owner paid the expense. Shared responsibilities use integer division with any odd cent assigned to the payer. A personal expense assigns the full amount to the specified member. A member’s balance is net paid minus assigned responsibility. The negative balance funds the positive balance. Amounts use Python integers and decimal strings over HTTP. The browser formats exact values with BigInt and uses approximate chart coordinates only for drawing.
+
+Only explicit refund links reverse expenses. The original booking must be included and no later than the credit. Total linked credits cannot exceed its value. Credits reduce the receiving member’s net payments on the credit booking date. Responsibility corrections equal the difference between the remaining split before and after each refund, ordered by booking date and transaction ID. An ineligible original sends the correction back for review. The minimum never independently excludes a linked credit.
+
+### Reports and history
+
+Gross rankings aggregate every matching outgoing expense before refunds, including unresolved and excluded rows. They omit income and transfers. Ranking and charts share the same ordered backend results. The dashboard and settlement use a calendar month or custom inclusive dates. Coverage requires uninterrupted explicitly declared intervals for each active account and archived accounts used in the period, with an account for each member. Observed booking bounds never prove coverage.
+
+A save recalculates inside the SQLite writer transaction. The immutable JSON report stores member and category displays, payment and responsibility totals, threshold, provenance, coverage, ranking, lines and corrections. SQLite triggers prevent report and completion updates or deletion. A same-period correction links to the current revision. History derives supersession from that link and displays frozen reports. Partial overlaps require confirmation. Provisional snapshots cannot be settled. An open snapshot can receive a separate completion timestamp. There are no automatic transfers, payment matching, cross-period totals or balance carry-overs.

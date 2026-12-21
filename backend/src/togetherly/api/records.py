@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Annotated
 from uuid import UUID
@@ -9,6 +10,7 @@ from pydantic import BaseModel, field_validator
 from togetherly.importers import DEFAULT_LIMITS, CompleteCoverage
 from togetherly.models import BankProvider, Transaction
 from togetherly.persistence import queries, repositories
+from togetherly.persistence.models import DecisionRow
 from togetherly.services.bank_import import (
     ImportOutcome,
     ImportResult,
@@ -79,7 +81,8 @@ def transaction(
     result = repositories.get_transaction(session, selected, transaction_id)
     if result is None:
         raise LookupError
-    return result
+    decision = session.get(DecisionRow, transaction_id)
+    return replace(result, category_id=decision.category_id) if decision else result
 
 
 @router.get("/imports", response_model=list[BatchView])

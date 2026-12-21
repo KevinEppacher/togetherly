@@ -1,3 +1,4 @@
+import { label } from "../../domain/expenses";
 import { useTranslation } from "react-i18next";
 import { accountInfo, type Workspace } from "../../workspace";
 import { day, money } from "../../i18n/financial";
@@ -21,6 +22,7 @@ function TransactionRow({
 }: RowContext & { item: Transaction }) {
   const { t, i18n } = useTranslation();
   const { account, owner } = accountInfo(data, item.account_id);
+  const category = options?.find((entry) => entry.id === item.category_id);
   const bookingDate = day(i18n.language, item.booking_date);
   return (
     <tr>
@@ -42,10 +44,7 @@ function TransactionRow({
       <td>
         <span className="summary">{item.description || "—"}</span>
       </td>
-      <td>
-        {options?.find((category) => category.id === item.category_id)?.name ??
-          t("unassigned")}
-      </td>
+      <td>{category ? label(t, category) : t("unassigned")}</td>
       <td
         className={
           BigInt(item.amount_minor) > 0n ? "amount positive" : "amount"

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from togetherly.models import BankAccount, BankProvider, Household, User
 from togetherly.persistence import repositories as repo
 from togetherly.services import management
+from togetherly.services.decisions import seed
 
 router = APIRouter(prefix="/households")
 
@@ -93,6 +94,7 @@ class AccountView(BaseModel, from_attributes=True):
 
 
 class CategoryView(BaseModel):
+    is_active: bool
     id: UUID
     name: str
     system_key: str | None
@@ -109,6 +111,7 @@ def setup(data: Setup, session: Database) -> Household:
     management.setup(
         session, household, [User(**member.model_dump()) for member in data.members]
     )
+    seed(session, household.id)
     return household
 
 

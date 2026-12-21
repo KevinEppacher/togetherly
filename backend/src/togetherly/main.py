@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from togetherly.api import management, records, runtime
+from togetherly.api import expenses, management, records, runtime
 from togetherly.api.health import router
 from togetherly.persistence.database import database_path
 
@@ -19,6 +19,7 @@ def create_app(static_dir: Path | None = None) -> FastAPI:
     runtime.install_guards(app)
     app.include_router(management.router, prefix="/api")
     app.include_router(records.router, prefix="/api")
+    app.include_router(expenses.router, prefix="/api")
 
     if static_dir:
         app.mount("/assets", StaticFiles(directory=static_dir / "assets"))

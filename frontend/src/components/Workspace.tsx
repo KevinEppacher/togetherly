@@ -1,3 +1,8 @@
+import { SettlementHistory } from "../pages/SettlementHistory";
+import { ReportPage } from "../pages/ReportPage";
+import { SettingsPage } from "../pages/SettingsPage";
+import { RulesPage } from "../pages/RulesPage";
+import { ReviewPage } from "../pages/ReviewPage";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { accounts } from "../api/accounts";
@@ -48,21 +53,34 @@ export function Workspace({
         return <TransactionsPage {...data} />;
       case "history":
         return <HistoryPage {...data} />;
+      case "review":
+        return <ReviewPage data={data} />;
+      case "rules":
+        return <RulesPage data={data} />;
+      case "settings":
+        return <SettingsPage data={data} />;
+      case "settlement":
+        return <ReportPage data={data} dashboard={false} />;
+      case "settlements":
+        return <SettlementHistory data={data} />;
       default:
         return (
-          <section className="panel compact">
-            <h2>{t("members")}</h2>
-            {data.members.map((person) => (
-              <p className="line" key={person.id}>
-                <strong>{person.display_name}</strong>
-                {t("languages." + person.preferred_locale)}
+          <>
+            <ReportPage data={data} dashboard />
+            <section className="panel compact">
+              <h2>{t("members")}</h2>
+              {data.members.map((person) => (
+                <p className="line" key={person.id}>
+                  <strong>{person.display_name}</strong>
+                  {t("languages." + person.preferred_locale)}
+                </p>
+              ))}
+              <AddMember base={base} index={data.members.length + 1} />
+              <p>
+                <a href={setupRoute()}>{t("setup")}</a>
               </p>
-            ))}
-            <AddMember base={base} index={data.members.length + 1} />
-            <p>
-              <a href={setupRoute()}>{t("setup")}</a>
-            </p>
-          </section>
+            </section>
+          </>
         );
     }
   }
