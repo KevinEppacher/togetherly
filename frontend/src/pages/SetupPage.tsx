@@ -1,6 +1,7 @@
+import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { languages } from "../i18n";
-import { setup, addMember, type MemberInput } from "../api/finance";
+import { setup, addMember, type MemberInput } from "../api/households";
 import { useSubmission } from "../hooks/useResource";
 import { Feedback } from "../components/Feedback";
 
@@ -40,21 +41,19 @@ function memberInput(data: FormData, index: number): MemberInput {
 export function SetupPage({ select }: { select: (id: string) => void }) {
   const { t } = useTranslation();
   const { pending, error, run } = useSubmission();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void run(async () => {
+      const created = await setup(String(data.get("household")), [
+        memberInput(data, 1),
+        memberInput(data, 2),
+      ]);
+      select(created.id);
+    });
+  }
   return (
-    <form
-      className="panel compact"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        void run(async () => {
-          const created = await setup(String(data.get("household")), [
-            memberInput(data, 1),
-            memberInput(data, 2),
-          ]);
-          select(created.id);
-        });
-      }}
-    >
+    <form className="panel compact" onSubmit={submit}>
       <h2>{t("setup")}</h2>
       <label>
         {t("householdName")}
@@ -70,17 +69,16 @@ export function SetupPage({ select }: { select: (id: string) => void }) {
 export function AddMember({ base, index }: { base: string; index: number }) {
   const { t } = useTranslation();
   const { pending, error, run } = useSubmission();
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void run(async () => {
+      await addMember(base, memberInput(data, index));
+      window.location.reload();
+    });
+  }
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget);
-        void run(async () => {
-          await addMember(base, memberInput(data, index));
-          window.location.reload();
-        });
-      }}
-    >
+    <form onSubmit={submit}>
       <MemberFields index={index} />
       {error && <Feedback error={error} />}
       <button disabled={pending}>{t("addMember")}</button>

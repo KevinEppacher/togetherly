@@ -1,14 +1,23 @@
 # Architecture
 
-Togetherly is a modular monolith. Uvicorn serves FastAPI under /api and the bundled React app. Browser navigation falls back to index.html. Vite proxies /api during development. GET /api/health reports process availability only. No financial endpoints exist yet.
+Togetherly is a modular monolith. Uvicorn serves FastAPI under /api and the bundled React app. Browser navigation falls back to index.html. Vite proxies /api during development. GET /api/health reports process availability only.
 
 ## Frontend
 
-`App` composes `Header` and `HomePage`. The header groups the decorative logo, brand and accessible language selector. The home page presents the heading, privacy message and `ServerStatus`. Component classes scope layout and styling in `style.css`.
+`App` resolves the URL through `useHouseholdRoute`. Only the initial visit to `/` consults the household preference. `Workspace` loads members and accounts and passes household data to the selected page. `api/routes.ts` builds navigation and batch links. Invalid household URLs show a localized error.
+
+Pages compose feature components under `components/accounts`, `components/imports` and `components/transactions`. Data flows down through props and controls report actions through callbacks.
+
+- The accounts page selects the editing target. The list uses masked account summaries. Editing loads the full account for the shared create and edit form.
+- `useStatementImport` owns the selected account, original file, confirmation, coverage declaration and submission result. The form composes selectors and a result panel. Uploads require explicit submission and never retry automatically.
+- `useTransactions` owns applied filters, sorting, pagination and record and category queries. Only the optional batch ID is written to the household transaction URL. The page selects the detail dialog independently of the table.
+- `domain/` contains deterministic filter serialization and file and coverage checks. Monetary values remain minor-unit strings. `i18n/financial.ts` uses BigInt and Intl for exact localized formatting.
+
+`api/client.ts` centralizes uncached same-origin requests and structured write errors. The households, accounts, transactions and imports modules define endpoint paths and decode responses with the primitive, object and list checks in `api/validation.ts`. Import responses can contain structured rejection results even on HTTP errors. `useResource` aborts superseded reads and ignores late completions. `useSubmission` tracks pending writes and error codes.
 
 `ServerStatus` translates the status, formats the check time and offers retry after a failure. Its `useServerHealth` hook owns the current attempt, result and completion time. It checks on mount and manual retry only. Each attempt has an eight-second deadline. Retry and unmount cancel the previous request and clear its timer. Late results from cancelled checks are ignored.
 
-`api/client.ts` fetches uncached same-origin JSON with an abort signal and rejects HTTP failures. `api/health.ts` validates the response before the hook marks the server online. Language changes rerender the result without issuing another request.
+`api/health.ts` validates the response before the hook marks the server online. Language changes rerender the result without issuing another request.
 
 Local i18next resources provide Austrian German and English. A saved selection takes priority over browser detection. Unsupported browser languages fall back to English. The i18n module updates the document language and supplies locale-aware date, number and currency formatters.
 

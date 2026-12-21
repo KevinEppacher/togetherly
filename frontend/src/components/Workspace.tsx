@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { accounts, members } from "../api/finance";
+import { accounts } from "../api/accounts";
+import { members } from "../api/households";
 import { useResource } from "../hooks/useResource";
 import { Feedback } from "./Feedback";
 import { AccountsPage } from "../pages/AccountsPage";
@@ -27,8 +28,8 @@ export function Workspace({
 }) {
   const { t } = useTranslation();
   const base = "households/" + encodeURIComponent(householdId);
-  const people = useResource(base + "/members", members);
-  const banks = useResource(base + "/accounts", accounts);
+  const people = useResource(members(base));
+  const banks = useResource(accounts(base));
   const data = people.data &&
     banks.data && {
       householdId,

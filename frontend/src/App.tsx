@@ -4,7 +4,7 @@ import { HomePage } from "./pages/HomePage";
 import { SetupPage } from "./pages/SetupPage";
 import { Workspace } from "./components/Workspace";
 import { useResource } from "./hooks/useResource";
-import { households } from "./api/finance";
+import { households } from "./api/households";
 import { Feedback } from "./components/Feedback";
 
 import { householdRoute, setupRoute } from "./api/routes";
@@ -12,7 +12,7 @@ import { useHouseholdRoute, selectHousehold } from "./hooks/useHouseholdRoute";
 
 export function App() {
   const { t } = useTranslation();
-  const { data, error } = useResource("households", households);
+  const { data, error } = useResource(households);
   const { current, section, setup, home } = useHouseholdRoute(data);
   return (
     <>
