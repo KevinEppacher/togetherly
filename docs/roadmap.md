@@ -1,6 +1,6 @@
 # Roadmap
 
-The local shell, translations, health endpoint and Compose deployment are in place. The backend supports household records, categories, normalized transactions, account-scoped file uniqueness, date queries and versioned SQLite migrations. The following phases are planned.
+The local shell, translations, health endpoint and Compose deployment are in place. The backend supports household records, categories, normalized transactions, account-scoped file uniqueness, date queries and versioned SQLite migrations. The test suite validates [synthetic George and Raiffeisen fixtures](../examples/README.md) independently of the application. The following phases are planned.
 
 1. **Local accounts and storage.** Add local authentication, profile preference controls, audit history, local backups and exports. Require transport security before LAN use.
 2. **Transaction ingestion.** Build isolated George and Raiffeisen CSV importers, overlapping-export transaction deduplication, import reports, interactive transaction filtering and search. Confirm bank timestamp semantics before interpreting local times.

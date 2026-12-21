@@ -1,0 +1,3 @@
+# Preserve fixture bytes, including BOMs and bank-specific line endings.
+examples/george/*.csv -text whitespace=cr-at-eol
+examples/raiffeisen/*.csv -text whitespace=cr-at-eol

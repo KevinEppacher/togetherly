@@ -6,6 +6,7 @@ Togetherly is a privacy-first, self-hosted web app for partners to manage shared
 
 - `backend/` contains the Python 3.12 FastAPI package, Pydantic response types and pytest tests. SQLAlchemy maps domain records to SQLite and Alembic manages the schema.
 - `frontend/` contains React, strict TypeScript, Vite, react-i18next and Vitest. Recharts is installed for future charts.
+- [Synthetic bank fixtures](examples/README.md) cover George and Raiffeisen exports. The backend test suite validates their formats and scenarios. Application imports are still planned.
 - `docs/` contains the [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 - `docker/` contains the Dockerfile, its build context exclusions and the Compose configuration.
 - `.github/workflows/` validates both applications and the Docker deployment.
