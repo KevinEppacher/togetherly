@@ -1,6 +1,7 @@
 import { batchRoute } from "../api/routes";
 import { useTranslation } from "react-i18next";
-import { batches, type Workspace } from "../api/finance";
+import { batches } from "../api/imports";
+import type { Workspace } from "../workspace";
 import { useResource } from "../hooks/useResource";
 import { Feedback } from "../components/Feedback";
 import { day } from "../i18n/financial";
@@ -8,7 +9,7 @@ import { formats } from "../i18n";
 
 export function HistoryPage({ householdId, base, accounts }: Workspace) {
   const { t, i18n } = useTranslation();
-  const { data, error } = useResource(base + "/imports", batches);
+  const { data, error } = useResource(batches(base));
   const date = (value: string | null) => day(i18n.language, value);
   return (
     <>

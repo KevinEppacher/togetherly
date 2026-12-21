@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { householdRoute, parseHouseholdRoute, setupRoute } from "../api/routes";
-import type { households } from "../api/finance";
+import type { Household } from "../api/households";
 
 const preference = "togetherly.household";
 
@@ -21,7 +21,7 @@ function initialPreference() {
   }
 }
 
-export function useHouseholdRoute(data?: ReturnType<typeof households>) {
+export function useHouseholdRoute(data?: Household[]) {
   const path = window.location.pathname.replace(/\/$/, "");
   const [preferred] = useState(() => (path ? null : initialPreference()));
   const initialId = preferred ?? data?.[0]?.id;

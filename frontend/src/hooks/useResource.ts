@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { ApiError, read, type Decode } from "../api/finance";
+import { ApiError, read, type Resource } from "../api/client";
 
-export function useResource<T>(path: string, decode: Decode<T>) {
+export function useResource<T>({ path, decode }: Resource<T>) {
   const [state, setState] = useState<{
     path: string;
     data?: T;
