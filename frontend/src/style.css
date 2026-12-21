@@ -6,26 +6,30 @@ body {
     1rem/1.5 system-ui,
     sans-serif;
 }
-header,
-strong,
-section {
+
+.app-header,
+.app-brand,
+.server-status {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-header {
+
+.app-header {
   justify-content: space-between;
   padding: 20px 6%;
   border-bottom: 1px solid #dfe7df;
   background: white;
   flex-wrap: wrap;
 }
-strong {
+
+.app-brand {
   font-size: 1.35rem;
   letter-spacing: -0.04em;
 }
-select,
-button {
+
+.language-selector,
+.retry-button {
   font: inherit;
   font-size: 0.9rem;
   color: inherit;
@@ -35,22 +39,26 @@ button {
   background: white;
   cursor: pointer;
 }
-main {
+
+.home-page {
   width: min(88%, 680px);
   margin: 14vh auto;
 }
-h1 {
+
+.home-heading {
   font-size: clamp(2rem, 6vw, 3.4rem);
   line-height: 1.1;
   letter-spacing: -0.055em;
   margin: 0;
   overflow-wrap: anywhere;
 }
-p,
-small {
+
+.privacy-note,
+.last-checked {
   color: #546961;
 }
-section {
+
+.server-status {
   margin-top: 42px;
   padding: 26px;
   background: white;
@@ -59,29 +67,35 @@ section {
   flex-wrap: wrap;
   box-shadow: 0 6px 20px #16342106;
 }
-section div {
+
+.server-details {
   margin-right: auto;
 }
-small {
+
+.last-checked {
   display: block;
   margin-top: 4px;
 }
-span {
+
+.status-badge {
   background: #edf1ef;
   padding: 6px 13px;
   border-radius: 24px;
   font-size: 0.88rem;
   font-weight: 600;
 }
-.online {
+
+.status-badge.online {
   background: #dcf6e8;
   color: #126447;
 }
-.offline {
+
+.status-badge.offline {
   background: #ffe5da;
   color: #912e10;
 }
-span:before {
+
+.status-badge::before {
   content: "";
   display: inline-block;
   width: 8px;

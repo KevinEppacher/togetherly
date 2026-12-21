@@ -2,6 +2,18 @@
 
 Togetherly is a modular monolith. Uvicorn serves FastAPI under /api and the bundled React app. Browser navigation falls back to index.html. Vite proxies /api during development. GET /api/health reports process availability only. No financial endpoints exist yet.
 
+## Frontend
+
+`App` composes `Header` and `HomePage`. The header groups the decorative logo, brand and accessible language selector. The home page presents the heading, privacy message and `ServerStatus`. Component classes scope layout and styling in `style.css`.
+
+`ServerStatus` translates the status, formats the check time and offers retry after a failure. Its `useServerHealth` hook owns the current attempt, result and completion time. It checks on mount and manual retry only. Each attempt has an eight-second deadline. Retry and unmount cancel the previous request and clear its timer. Late results from cancelled checks are ignored.
+
+`api/client.ts` fetches uncached same-origin JSON with an abort signal and rejects HTTP failures. `api/health.ts` validates the response before the hook marks the server online. Language changes rerender the result without issuing another request.
+
+Local i18next resources provide Austrian German and English. A saved selection takes priority over browser detection. Unsupported browser languages fall back to English. The i18n module updates the document language and supplies locale-aware date, number and currency formatters.
+
+Vitest tests the API against simulated responses and the hook with controlled requests and timers. React Testing Library exercises language restoration, shell rendering and retry behavior through the visible UI.
+
 ## Domain and relationships
 
 Frozen Python dataclasses in `togetherly.models` validate values independently of HTTP and SQLAlchemy. Each entity declares its own UUID and timestamp fields and calls shared validators directly. The package re-exports public types from `household.py` (users, households and memberships), `banking.py` (providers, accounts and batches), `category.py` and `transaction.py`. Currency and minor-unit conversion live in `money.py`. Shared text, identifier and UTC helpers live in `validation.py`. UUIDs identify records independently of display names and translations.
