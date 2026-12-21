@@ -1,0 +1,5 @@
+Run Alembic from backend/ with DATABASE_PATH pointing at a development database.
+Review generated revisions before committing. The Docker build allows Python
+revisions directly under backend/migrations/versions/*.py alongside alembic.ini,
+env.py and script.py.mako. Keep this directory limited to migration code.
+Never downgrade financial data. The initial downgrade drops every application table.

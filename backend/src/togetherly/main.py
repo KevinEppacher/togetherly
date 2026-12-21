@@ -6,13 +6,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from togetherly.api.health import router
+from togetherly.persistence.database import database_path
 
 
 def create_app(static_dir: Path | None = None) -> FastAPI:
     app = FastAPI(title="Togetherly", docs_url=None, redoc_url=None)
-    app.state.database_path = Path(
-        os.getenv("DATABASE_PATH", "data/togetherly.sqlite3")
-    )
+    app.state.database_path = database_path()
     app.include_router(router, prefix="/api")
 
     if static_dir:
