@@ -1,6 +1,12 @@
 .env*
 *.pem
 *.key
+*.p12
+*.pfx
+credentials.*
+**/credentials/
+*-wal
+*-shm
 *secret*
 *.db*
 *.sqlite*

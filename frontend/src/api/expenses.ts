@@ -1,4 +1,4 @@
-import { sendJson } from "./client";
+import { sendJson, send, serverError, ApiError } from "./client";
 import {
   boolean,
   integer,
@@ -15,32 +15,60 @@ const amounts = object((row) =>
     Object.entries(row).map(([id, value]) => [id, amount(value)]),
   ),
 );
-const lines = list(
-  object((r) => ({
-    id: string(r.id),
-    day: string(r.day),
-    account: string(r.account),
-    bank: string(r.bank),
-    payer: string(r.payer),
-    description: string(r.description),
-    counterparty: string(r.counterparty),
-    amount: amount(r.amount),
-    category: string(r.category),
+function ruleFields(r: Record<string, unknown>) {
+  return {
     name: string(r.name),
-    system: nullable(r.system),
-    category_source: string(r.category_source),
+    pattern: string(r.pattern),
+    mode: string(r.mode),
+    field: string(r.field),
+    category_id: nullable(r.category_id),
     allocation: string(r.allocation),
-    allocation_source: string(r.allocation_source),
-    refund_of: nullable(r.refund_of),
-    original_day: nullable(r.original_day),
-    original_amount: nullable(r.original_amount),
-    original_payer: nullable(r.original_payer),
-    original_source: nullable(r.original_source),
-    refundable_before: nullable(r.refundable_before),
-    status: string(r.status),
-    shares: amounts(r.shares),
+    active: boolean(r.active),
+    member_id: nullable(r.member_id),
+    account_id: nullable(r.account_id),
+    minimum: nullable(r.minimum),
+    maximum: nullable(r.maximum),
+  };
+}
+const conflicts = list(
+  object((r) => ({ ...ruleFields(r), id: nullable(r.id) })),
+);
+const line = object((r) => ({
+  id: string(r.id),
+  day: string(r.day),
+  account: string(r.account),
+  bank: string(r.bank),
+  payer: string(r.payer),
+  description: string(r.description),
+  counterparty: string(r.counterparty),
+  amount: amount(r.amount),
+  category: string(r.category),
+  name: string(r.name),
+  system: nullable(r.system),
+  category_source: string(r.category_source),
+  allocation: string(r.allocation),
+  allocation_source: string(r.allocation_source),
+  refund_of: nullable(r.refund_of),
+  original_day: nullable(r.original_day),
+  original_amount: nullable(r.original_amount),
+  original_payer: nullable(r.original_payer),
+  original_source: nullable(r.original_source),
+  refundable_before: nullable(r.refundable_before),
+  status: string(r.status),
+  shares: amounts(r.shares),
+  conflicts: conflicts(r.conflicts),
+}));
+const lines = list(line);
+const matches = list(
+  object((r) => ({
+    ...line(r),
+    evaluation: string(r.evaluation),
+    duplicate_of: nullable(r.duplicate_of),
+    description_hit: string(r.description_hit),
+    counterparty_hit: string(r.counterparty_hit),
   })),
 );
+export type Match = ReturnType<typeof matches>[number];
 const rankings = list(
   object((r) => ({
     category: string(r.category),
@@ -69,6 +97,7 @@ const coverage = list(
   })),
 );
 const report = object((r) => ({
+  version: string(r.version),
   start: string(r.start),
   end: string(r.end),
   minimum: amount(r.minimum),
@@ -101,16 +130,10 @@ const snapshots = list(
 );
 const rules = list(
   object((r) => ({
+    ...ruleFields(r),
     id: string(r.id),
-    name: string(r.name),
-    field: string(r.field),
-    mode: string(r.mode),
-    pattern: string(r.pattern),
-    category_id: string(r.category_id),
-    allocation: string(r.allocation),
-    account_id: nullable(r.account_id),
-    member_id: nullable(r.member_id),
-    active: boolean(r.active),
+    duplicate_of: nullable(r.duplicate_of),
+    count: integer(r.count),
   })),
 );
 const minimum = object((r) => amount(r.minimum));
@@ -120,7 +143,8 @@ export type Report = ReturnType<typeof report>;
 export type Snapshot = ReturnType<typeof snapshots>[number];
 export type Ranking = ReturnType<typeof rankings>[number];
 export type Rule = ReturnType<typeof rules>[number];
-export type RuleInput = Omit<Rule, "id">;
+export type RuleInput = ReturnType<typeof ruleFields>;
+export type EditableRule = RuleInput & { id: string };
 export type Period = { start: string; end: string };
 export type Decision = {
   ids: string[];
@@ -132,8 +156,9 @@ export const getMinimum = (base: string) => ({
   path: base + "/minimum",
   decode: minimum,
 });
-export const getRules = (base: string) => ({
-  path: base + "/rules",
+export const getRules = (base: string, source?: string) => ({
+  path:
+    base + "/rules" + (source ? "?source=" + encodeURIComponent(source) : ""),
   decode: rules,
 });
 export const getReview = (base: string) => ({
@@ -165,15 +190,32 @@ export const saveCategory = (
 ) => sendJson(base + "/categories", { name, id, active }, changed);
 export const decide = (base: string, input: Decision) =>
   sendJson(base + "/decisions", input, changed);
-export const preview = (base: string, rule: RuleInput) =>
-  sendJson(base + "/rules/preview", rule, lines);
-export const saveRule = (
+export const preview = (base: string, rule: RuleInput, id?: string) =>
+  sendJson(base + "/rules/preview" + (id ? "?key=" + id : ""), rule, matches);
+export class DuplicateRule extends ApiError {
+  constructor(readonly id: string) {
+    super("duplicateRule");
+  }
+}
+export async function saveRule(
   base: string,
   rule: RuleInput,
-  apply: boolean,
   id?: string,
   source?: string,
-) => sendJson(base + "/rules", { rule, apply, id, source }, changed);
+) {
+  const { ok, data } = await send(
+    base + "/rules",
+    JSON.stringify({ rule, id, source }),
+    "application/json",
+  );
+  if (!ok) {
+    const error = serverError(data);
+    if (error.message === "duplicateRule")
+      throw new DuplicateRule(changed(data));
+    throw error;
+  }
+  return changed(data);
+}
 export const removeRule = (base: string, id: string) =>
   sendJson(base + "/rules/" + id + "/remove", {}, changed);
 export const reapply = (base: string, unresolved: boolean) =>
@@ -184,11 +226,27 @@ export const saveReport = (
   previous: string | undefined,
   accept_overlap: boolean,
   accept_provisional: boolean,
+  version: string,
 ) =>
   sendJson(
     base + "/settlements",
-    { ...period, previous, accept_overlap, accept_provisional },
+    { ...period, version, previous, accept_overlap, accept_provisional },
     changed,
   );
 export const completeReport = (base: string, id: string) =>
   sendJson(base + "/settlements/" + id + "/complete", {}, changed);
+
+const recommendation = object((r) => ({
+  start: string(r.start),
+  end: string(r.end),
+  last: nullable(r.last),
+}));
+export const getRecommendation = (base: string) => ({
+  path: base + "/recommendation",
+  decode: recommendation,
+});
+
+export const getRefundCandidates = (base: string, day: string) => ({
+  path: base + "/refund-candidates?" + new URLSearchParams({ day }),
+  decode: lines,
+});

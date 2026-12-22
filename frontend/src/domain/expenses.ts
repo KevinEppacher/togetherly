@@ -19,6 +19,7 @@ export function allocationName(
   return names[value] ? t("entire", { name: names[value] }) : t(value);
 }
 export function provenance(t: TFunction, source: string) {
+  if (source.startsWith("conflict:")) return t("conflicting");
   const divider = source.indexOf(":");
   return divider < 0
     ? t(source)

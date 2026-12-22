@@ -1,3 +1,5 @@
+import { RulesPage } from "./RulesPage";
+import { spending, memberExpenses } from "../domain/workspace";
 import { SettlementHistory } from "./SettlementHistory";
 import { it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
@@ -46,6 +48,7 @@ const booking: Expense = {
   original_amount: null,
   refundable_before: null,
   shares: {},
+  conflicts: [],
 };
 const small = {
   ...booking,
@@ -57,6 +60,7 @@ const small = {
 const period = { start: "2026-09-01", end: "2026-09-30" };
 const report: Report = {
   ...period,
+  version: "version",
   members: [
     {
       id: "owner",
@@ -161,8 +165,20 @@ it("submits a bulk decision only for selected eligible bookings", async () => {
   });
 });
 
-it("prefills an exact rule, permits editing and previews without saving", async () => {
-  const request = vi.fn().mockResolvedValue(Response.json([booking]));
+it("prefills a keyword rule, permits editing and previews without saving", async () => {
+  const request = vi.fn(async (url: string, options: RequestInit) =>
+    options.method !== "POST" && url.includes("rules?")
+      ? Response.json([])
+      : Response.json([
+          {
+            ...booking,
+            evaluation: "wouldApply",
+            duplicate_of: null,
+            description_hit: "",
+            counterparty_hit: "Synthetic",
+          },
+        ]),
+  );
   vi.stubGlobal("fetch", request);
   render(
     <RuleEditor
@@ -177,14 +193,14 @@ it("prefills an exact rule, permits editing and previews without saving", async 
   );
   change(screen.getByLabelText(en.pattern), "Adjusted");
   fireEvent.click(screen.getByText(en.preview));
-  await waitFor(() => expect(request).toHaveBeenCalledOnce());
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
   await screen.findByText(/Matching transactions/);
-  expect(request.mock.calls[0][0]).toBe("/api/households/one/rules/preview");
-  expect(JSON.parse(request.mock.calls[0][1].body)).toMatchObject({
+  expect(request.mock.calls[1][0]).toBe("/api/households/one/rules/preview");
+  expect(JSON.parse(String(request.mock.calls[1][1].body))).toMatchObject({
     pattern: "Adjusted",
-    mode: "exact",
+    mode: "contains",
     allocation: "unresolved",
-    field: "counterparty",
+    field: "both",
     category_id: "g",
   });
 });
@@ -239,3 +255,246 @@ it("does not choose a pair from three members", () => {
   screen.getByText(en.twoOnly);
   expect(request).not.toHaveBeenCalled();
 });
+
+it("inspects saved matches safely without editing or writing", async () => {
+  const rule = {
+    id: "test",
+    name: "Shop",
+    pattern: "shop",
+    mode: "contains",
+    field: "both",
+    category_id: "g",
+    allocation: "payer",
+    account_id: null,
+    member_id: null,
+    minimum: null,
+    maximum: "2000",
+    active: true,
+    count: 1,
+    duplicate_of: null,
+  };
+  const row = {
+    ...booking,
+    description: "<img src=x> SHOP",
+    description_hit: "SHOP",
+    counterparty_hit: "",
+    evaluation: "below",
+    duplicate_of: null,
+  };
+  const request = vi.fn(async (url: string) =>
+    Response.json(
+      url.endsWith("/categories")
+        ? categories
+        : url.endsWith("/rules")
+          ? [rule]
+          : [row],
+    ),
+  );
+  vi.stubGlobal("fetch", request);
+  const { container } = render(<RulesPage data={data} />);
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Matching transactions/ }),
+  );
+  await waitFor(() =>
+    expect(container.querySelector("mark")?.textContent).toBe("SHOP"),
+  );
+  expect(container.querySelector("img")).toBeNull();
+  expect(screen.queryByLabelText(en.pattern)).toBeNull();
+  expect(request.mock.calls.at(-1)?.[0]).toMatch(/preview\?key=test$/);
+});
+
+function setupSettlement() {
+  let updated = false;
+  const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith("recommendation"))
+      return Response.json({ ...period, last: null });
+    if (url.endsWith("settlements")) return Response.json([]);
+    if (url.endsWith("categories")) return Response.json(categories);
+    if (url.endsWith("decisions") || url.endsWith("/rules")) {
+      updated = true;
+      return Response.json({ id: "one" });
+    }
+    if (url.includes("rules?")) return Response.json([]);
+    if (url.endsWith("preview")) return Response.json([]);
+    if (url.includes("/report?"))
+      return Response.json(
+        updated
+          ? {
+              ...report,
+              lines: [],
+              pending: 0,
+              unresolved: "0",
+              debtor: null,
+              creditor: null,
+              reimbursement: "0",
+            }
+          : report,
+      );
+    throw new Error(options.method);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ReportPage data={data} dashboard={false} />);
+  return request;
+}
+it("applies a single decision and refreshes the queue and payment direction", async () => {
+  const request = setupSettlement();
+  await screen.findByText(/Robin owes Alex/);
+  const button = await screen.findByRole("button", { name: en.shared });
+  await waitFor(() =>
+    expect(screen.getAllByText(en.empty).length).toBeGreaterThanOrEqual(8),
+  );
+  fireEvent.click(button);
+  await screen.findByText(en.cleared);
+  screen.getByText(en.balanced);
+  const calls = request.mock.calls.filter(([url]) => url.endsWith("decisions"));
+  expect(calls).toHaveLength(1);
+  expect(JSON.parse(String(calls[0][1].body))).toEqual({
+    ids: ["one"],
+    category_id: "g",
+    allocation: "shared",
+  });
+});
+it("opens a reusable decision and debounces edited keyword and range", async () => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const request = setupSettlement();
+  fireEvent.click(await screen.findByLabelText(en.remember));
+  fireEvent.click(screen.getByRole("button", { name: en.shared }));
+  change(screen.getByLabelText(en.pattern), "Market");
+  change(screen.getByLabelText(en.fromAmount), "20,01");
+  change(screen.getByLabelText(en.toAmount), "20");
+  screen.getByText(en.badRange);
+  change(screen.getByLabelText(en.toAmount), "30");
+  await screen.findByText(/Matching transactions/);
+  const posts = request.mock.calls.filter(
+    ([, options]) => options.method === "POST",
+  );
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(String(posts[0][1].body))).toMatchObject({
+    name: "Market",
+    pattern: "Market",
+    minimum: "2001",
+    maximum: "3000",
+    allocation: "shared",
+  });
+  expect(screen.queryByRole("checkbox", { name: en.applyExisting })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: en.saveRule }));
+  await screen.findByText(en.cleared);
+  screen.getByText(en.balanced);
+  const call = request.mock.calls.find(([url]) => url.endsWith("/rules"));
+  expect(JSON.parse(String(call?.[1].body))).toEqual({
+    source: booking.id,
+    rule: expect.objectContaining({ pattern: "Market", allocation: "shared" }),
+  });
+  vi.restoreAllMocks();
+});
+it("keeps actual spending and assigned costs separate across chart modes", () => {
+  const paidForOther = {
+    ...booking,
+    status: "personal",
+    allocation: "second",
+    shares: { owner: "0", second: "1001" },
+  };
+  const lines = [paidForOther, small];
+  expect(spending(lines, "owner", false).sum).toBe("1001");
+  expect(spending(lines, "owner", true).sum).toBe("2000");
+  expect(spending(lines, "second", true).points).toEqual([]);
+  expect(memberExpenses({ ...report, lines }, "second").own).toBe("1001");
+  expect(memberExpenses({ ...report, lines }, "owner").otherPaid).toEqual([
+    paidForOther,
+  ]);
+});
+
+const rentRule = {
+  id: "rent",
+  duplicate_of: null,
+  count: 3,
+  pattern: "Wiener Wohnen",
+  name: "Rent",
+  category_id: "g",
+  allocation: "shared",
+  active: false,
+  field: "both",
+  mode: "contains",
+  account_id: null,
+  member_id: null,
+  minimum: null,
+  maximum: null,
+};
+it("offers the existing inactive rule after a duplicate response and reuses its ID", async () => {
+  const saved = vi.fn();
+  const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (url.endsWith("preview")) return Response.json([]);
+    if (options.method !== "POST") return Response.json([rentRule]);
+    const body = JSON.parse(String(options.body));
+    return body.id
+      ? Response.json({ id: body.id })
+      : Response.json({ detail: "duplicateRule", id: "rent" }, { status: 409 });
+  });
+  vi.stubGlobal("fetch", request);
+  render(
+    <RuleEditor
+      data={data}
+      categories={categories}
+      source={{
+        ...booking,
+        allocation: "shared",
+        counterparty: "Wiener Wohnen",
+      }}
+      close={vi.fn()}
+      onSaved={saved}
+    />,
+  );
+  await screen.findByText(en.relatedRules);
+  fireEvent.click(screen.getByText(en.saveRule));
+  await screen.findByText(en.duplicateRule);
+  expect(saved).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText(en.editInactive));
+  fireEvent.click(screen.getByLabelText(en.active));
+  fireEvent.click(screen.getByText(en.saveRule));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  const calls = request.mock.calls.filter(
+    ([url, options]) => url.endsWith("/rules") && options.method === "POST",
+  );
+  expect(JSON.parse(String(calls[1][1].body))).toMatchObject({
+    id: "rent",
+    rule: { active: true },
+  });
+});
+it.each(["en", "de-AT"] as const)(
+  "distinguishes same-name conflicts by ID and outcome in %s",
+  async (lang) => {
+    selectLanguage(lang);
+    const strings = lang === "en" ? en : de;
+    const conflicts = [
+      { ...rentRule, active: true },
+      { ...rentRule, active: true, id: "personal", allocation: "second" },
+    ];
+    const item = {
+      ...booking,
+      allocation_source: "conflict:Rent, Rent",
+      conflicts,
+    };
+    vi.stubGlobal("fetch", async (url: string) =>
+      Response.json(
+        url.endsWith("categories")
+          ? categories
+          : url.endsWith("settlements")
+            ? []
+            : url.endsWith("recommendation")
+              ? { ...period, last: null }
+              : { ...report, lines: [item] },
+      ),
+    );
+    const { container } = render(<ReportPage data={data} dashboard={false} />);
+    const actions = await screen.findAllByRole("button", {
+      name: strings.editRule,
+    });
+    expect(actions).toHaveLength(2);
+    expect(container.querySelectorAll(".difference")).toHaveLength(2);
+    expect(screen.queryByText(/Rent, Rent/)).toBeNull();
+    fireEvent.click(actions[1]);
+    expect(
+      screen.getByLabelText<HTMLSelectElement>(strings.allocation).value,
+    ).toBe("second");
+  },
+);

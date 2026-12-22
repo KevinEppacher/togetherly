@@ -1,7 +1,16 @@
-import { useEffect, useState } from "react";
+import { SettlementWorkspace } from "../components/expenses/SettlementWorkspace";
+
+import { day, money } from "../i18n/financial";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Workspace } from "../workspace";
-import { getReport, getHistory, type Period } from "../api/expenses";
+import {
+  getReport,
+  getRecommendation,
+  getHistory,
+  type Snapshot,
+  type Period,
+} from "../api/expenses";
 import { householdRoute } from "../api/routes";
 import { periodFromUrl } from "../domain/expenses";
 import { SaveForm, SavedCard } from "../components/expenses/Snapshots";
@@ -42,94 +51,160 @@ function PeriodSelector({ period }: { period: Period }) {
 type Props = { data: Workspace; dashboard: boolean };
 export function ReportPage({ data, dashboard }: Props) {
   const { t } = useTranslation();
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    function refresh() {
-      if (document.visibilityState === "visible")
-        setRevision((value) => value + 1);
-    }
-    function restored(event: PageTransitionEvent) {
-      if (event.persisted) refresh();
-    }
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("pageshow", restored);
-    return () => {
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("pageshow", restored);
-    };
-  }, []);
   if (data.members.length !== 2)
     return <p className="warning">{t("twoOnly")}</p>;
-  return <Live key={revision} data={data} dashboard={dashboard} />;
+  return <Live data={data} dashboard={dashboard} />;
 }
 function Live({ data, dashboard }: Props) {
-  const { t } = useTranslation();
-  const period = periodFromUrl();
+  const {
+    t,
+    i18n: { language },
+  } = useTranslation();
+  const next = useResource(getRecommendation(data.base));
   const history = useResource(getHistory(data.base));
-  const result = useResource(getReport(data.base, period));
-  const report = result.data;
-  const params = new URLSearchParams(period);
-  const latest = history.data?.[0];
+  const saved = history.data ?? [];
+  const latest = saved.find((s) => s.id === next.data?.last);
+  const query = new URLSearchParams(location.search);
+  const custom = ["start", "end", "month"].some((k) => query.has(k));
+  const format = (period: Period) =>
+    [period.start, period.end].every((value) =>
+      Number.isFinite(Date.parse(value)),
+    )
+      ? day(language, period.start) + " – " + day(language, period.end)
+      : t("invalid_coverage");
+  const period = custom
+    ? periodFromUrl()
+    : next.data && { start: next.data.start, end: next.data.end };
   return (
     <>
       <h1>{t(dashboard ? "overview" : "settlement")}</h1>
-      <PeriodSelector period={period} />
-      {!report || !history.data ? (
-        <Feedback error={result.error || history.error} />
-      ) : (
+      {latest && (
+        <div className="line">
+          <a
+            href={
+              householdRoute(data.householdId, "settlements") +
+              "?id=" +
+              latest.id
+            }
+          >
+            {t("lastFinal")} · {format(latest.report)} · {t(latest.status)}
+          </a>
+          {dashboard && <Reimbursement report={latest.report} />}
+        </div>
+      )}
+      {next.data && (
+        <p>
+          {t("recommended")} ·{" "}
+          {next.data.start > next.data.end ? t("caughtUp") : format(next.data)}
+        </p>
+      )}
+      {period && (
         <>
-          <section className="panel settlement-card">
-            <strong>{t(report.provisional ? "provisional" : "live")}</strong>
-            <Reimbursement report={report} />
-            {report.provisional && <p>{t("provisionalHint")}</p>}
-            <div className="line">
-              <a
-                href={householdRoute(data.householdId, "review") + "?" + params}
-              >
-                {t("pendingCount", { count: report.pending })}
-              </a>
-              {dashboard && (
-                <a
-                  href={
-                    householdRoute(data.householdId, "settlement") +
-                    "?" +
-                    params
-                  }
-                >
-                  {t("settlement")}
-                </a>
-              )}
-            </div>
-          </section>
-          {!dashboard && (
-            <SaveForm data={data} report={report} history={history.data} />
+          {period.start <= period.end && (
+            <strong>
+              {t("periodLabel")} · {format(period)}
+            </strong>
           )}
-          <Breakdown report={report} detail={!dashboard} />
-          {dashboard && (
-            <>
-              <div className="line">
-                <h2>{t("latest")}</h2>
-                <a href={householdRoute(data.householdId, "settlements")}>
-                  {t("settlements")}
-                </a>
-              </div>
-              {latest ? (
-                <SavedCard
-                  data={data}
-                  snapshot={latest}
-                  history={history.data}
-                />
-              ) : (
-                <p>{t("noSettlements")}</p>
-              )}
-              <CategoryRanking
-                data={data}
-                period={period}
-                members={report.members}
-              />
-            </>
-          )}
+          <PeriodSelector period={period} />
         </>
+      )}
+      {next.data?.last && period && period.start > next.data.start && (
+        <p className="warning">{t("gap")}</p>
+      )}
+      {!period || !history.data ? (
+        <Feedback error={history.error || next.error} />
+      ) : period.start > period.end ? (
+        <p>{t(custom ? "invalid_coverage" : "caughtUp")}</p>
+      ) : (
+        <LiveReport
+          data={data}
+          dashboard={dashboard}
+          period={period}
+          saved={history.data}
+        />
+      )}
+      {dashboard && history.data && (
+        <>
+          <h2>
+            <a href={householdRoute(data.householdId, "settlements")}>
+              {t("settlements")}
+            </a>
+          </h2>
+          {!history.data.length && <p>{t("noSettlements")}</p>}
+          {history.data.map((snapshot) => (
+            <SavedCard
+              key={snapshot.id}
+              data={data}
+              snapshot={snapshot}
+              history={saved}
+            />
+          ))}
+        </>
+      )}
+    </>
+  );
+}
+function LiveReport({
+  data,
+  dashboard,
+  period,
+  saved,
+}: Props & { period: Period; saved: Snapshot[] }) {
+  const {
+    t,
+    i18n: { language },
+  } = useTranslation();
+  const [revision, setRevision] = useState(0);
+  const [all, setAll] = useState(false);
+  const result = useResource(getReport(data.base, period), revision);
+  const report = result.data;
+  const params = new URLSearchParams(period);
+  if (!report) return <Feedback error={result.error} />;
+  const missing = report.coverage.filter((c) => !c.complete);
+  return (
+    <>
+      {missing.length > 0 && (
+        <p className="warning">
+          {t("incomplete")} · {missing.map((c) => c.name).join(", ")}
+        </p>
+      )}
+      {!dashboard && (
+        <SettlementWorkspace
+          all={all}
+          setAll={setAll}
+          data={data}
+          report={report}
+          refresh={() => setRevision((n) => n + 1)}
+        />
+      )}
+      <section className="panel settlement-card">
+        <strong>{t(report.provisional ? "provisional" : "live")}</strong>
+        <Reimbursement report={report} />
+        {report.provisional && <p>{t("provisionalHint")}</p>}
+        <div className="line">
+          <a href={householdRoute(data.householdId, "review") + "?" + params}>
+            {t("pendingCount", { count: report.pending })} ·{" "}
+            {money(language, report.unresolved, "EUR")}
+          </a>
+          {dashboard && (
+            <a
+              href={
+                householdRoute(data.householdId, "settlement") + "?" + params
+              }
+            >
+              {t("settlement")}
+            </a>
+          )}
+        </div>
+      </section>
+      {!dashboard && <SaveForm data={data} report={report} history={saved} />}
+      <details>
+        <summary>{t("calculation")}</summary>
+        <p>{t("formula")}</p>
+        <Breakdown report={report} detail={!dashboard} />
+      </details>
+      {dashboard && (
+        <CategoryRanking data={data} period={period} members={report.members} />
       )}
     </>
   );

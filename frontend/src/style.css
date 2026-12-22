@@ -519,3 +519,195 @@ dialog::backdrop {
     grid-template-columns: 1fr;
   }
 }
+.settleGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.22fr 1fr;
+  gap: 14px;
+  align-items: start;
+  font-variant-numeric: tabular-nums;
+}
+.settleGrid .panel {
+  margin: 0;
+  padding: 18px;
+  overflow-wrap: anywhere;
+  border-top: 4px solid #345795;
+}
+.settleGrid .partner:last-child,
+.workspace .choices button:last-child {
+  border-color: #74488b;
+}
+.settleGrid .queue {
+  border-color: #bc7715;
+  background: #fffcf5;
+}
+.stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.86rem;
+  padding: 5px 0;
+}
+.stat span:last-child,
+.stat strong {
+  flex-shrink: 0;
+  max-width: 65%;
+}
+.donut,
+.preview {
+  min-width: 0;
+}
+.workspace summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 10px 0;
+}
+.bookings,
+.bookings article {
+  border-top: 1px solid var(--border);
+  padding: 8px 0;
+  overflow-wrap: anywhere;
+}
+.decision,
+.queueRows {
+  display: grid;
+  gap: 10px;
+}
+.queueRows {
+  max-height: 300px;
+  overflow: auto;
+}
+.queueRows button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace .queueRows [aria-pressed="true"] {
+  background: #ffedc7;
+}
+.bigAmount {
+  font-size: 1.75rem;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.workspace .choices button:first-child {
+  background: #345795;
+}
+.workspace .choices button:last-child {
+  background: #74488b;
+}
+.bankText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 10rem;
+  overflow: auto;
+}
+.preview {
+  max-height: 520px;
+}
+.preview td {
+  overflow-wrap: anywhere;
+}
+.preview td:nth-child(3) {
+  min-width: 220px;
+}
+mark {
+  background: #ffe5a0;
+  color: #422f0a;
+  border-radius: 3px;
+}
+@media (max-width: 1050px) {
+  .settleGrid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .queue {
+    grid-row: 1;
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 680px) {
+  .settleGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.workspace input[type="radio"] {
+  width: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.workspace .decision label.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.workspace .decision .line {
+  justify-content: flex-start;
+}
+.workspace .queueRows button:focus-visible,
+.workspace summary:focus-visible {
+  outline: 2px solid #176553;
+  outline-offset: -2px;
+}
+.workspace .bookings p {
+  color: #48635a;
+}
+.workspace .queue .bankText {
+  overflow-wrap: anywhere;
+}
+
+.workspace .choices button {
+  padding: 10px 6px;
+}
+.workspace .choices button:hover {
+  filter: brightness(0.88);
+}
+.workspace button.quiet:hover {
+  background: #dceae0;
+}
+.workspace .queueRows button {
+  width: 100%;
+  text-align: left;
+}
+.workspace .preview td {
+  vertical-align: top;
+}
+.workspace .bookings summary {
+  color: #31564c;
+}
+.workspace .bookings article strong:first-child {
+  display: block;
+  max-height: 6rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.workspace .settlement-card {
+  font-variant-numeric: tabular-nums;
+}
+.related {
+  display: grid;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  font-size: 0.88rem;
+}
+.related > div {
+  background: #f5f8f6;
+  padding: 10px;
+  border-radius: 9px;
+  border-left: 3px solid #bc7715;
+}
+.ruleSummary small {
+  display: block;
+  color: #48635a;
+  margin: 4px 0;
+}
+.ruleSummary .difference {
+  font-weight: 700;
+  background: #ffedc7;
+}
+.preview td:has(.related) {
+  min-width: 260px;
+}

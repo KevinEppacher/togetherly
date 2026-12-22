@@ -1,6 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { getReview, getMinimum, decide, type Expense } from "../api/expenses";
+import {
+  getRefundCandidates,
+  getReview,
+  getMinimum,
+  decide,
+  type Expense,
+} from "../api/expenses";
 import { categories, type Category } from "../api/transactions";
 import { householdRoute } from "../api/routes";
 import { useResource } from "../hooks/useResource";
@@ -83,8 +89,24 @@ function Filters({
   );
 }
 
-export function ReviewPage({ data }: { data: Workspace }) {
+function RefundOptions({ base, credit }: { base: string; credit: Expense }) {
   const { t, i18n } = useTranslation();
+  const candidates = useResource(getRefundCandidates(base, credit.day));
+  if (!candidates.data)
+    return <option disabled>{t(candidates.error ?? "loading")}</option>;
+  return (
+    <>
+      {candidates.data.map((x) => (
+        <option key={x.id} value={x.id}>
+          {day(i18n.language, x.day)} · {x.bank} · {x.counterparty}{" "}
+          {x.description} · {money(i18n.language, x.amount, "EUR")}
+        </option>
+      ))}
+    </>
+  );
+}
+export function ReviewPage({ data }: { data: Workspace }) {
+  const { t } = useTranslation();
   const list = useResource(getReview(data.base));
   const options = useResource(categories(data.base));
   const minimum = useResource(getMinimum(data.base));
@@ -169,19 +191,7 @@ export function ReviewPage({ data }: { data: Workspace }) {
                   {t("refundHint")}
                   <select name="refund" key={selected[0].id}>
                     <option value="">{t("none")}</option>
-                    {list.data
-                      .filter(
-                        (x) =>
-                          ["personal", "shared"].includes(x.status) &&
-                          x.day <= selected[0].day,
-                      )
-                      .map((x) => (
-                        <option key={x.id} value={x.id}>
-                          {day(i18n.language, x.day)} · {x.bank} ·{" "}
-                          {x.counterparty} {x.description} ·{" "}
-                          {money(i18n.language, x.amount, "EUR")}
-                        </option>
-                      ))}
+                    <RefundOptions base={data.base} credit={selected[0]} />
                   </select>
                 </label>
               )}

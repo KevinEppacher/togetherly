@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .classification import RuleReference
+
 DEFAULT_MINIMUM = 1000
 
 
@@ -31,6 +33,7 @@ class Line(BaseModel):
     category_source: str
     allocation: str
     allocation_source: str
+    conflicts: list[RuleReference] = []
     refund_of: str | None = None
     status: str = "unresolved"
     shares: dict[str, str] = {}
@@ -58,6 +61,7 @@ class Coverage(BaseModel):
 
 
 class Report(BaseModel):
+    version: str = ""
     start: date
     end: date
     minimum: str
@@ -84,6 +88,8 @@ def split(
 ) -> dict[str, int]:
     if len(people) != 2 or payer not in people:
         raise ValueError
+    if allocation == "payer":
+        allocation = payer
     if allocation == "shared":
         return {key: amount // 2 + int(key == payer) * (amount % 2) for key in people}
     if allocation not in people:
@@ -100,19 +106,33 @@ def status(
     uncertain_transfer: bool = False,
 ) -> str:
     amount = int(line.amount)
-    if internal or line.system in ("income", "transfers") or not amount:
+    movement = line.system in ("income", "transfers")
+    if internal or not amount or (movement and line.category_source == "manual"):
         return "movement"
     if amount > 0:
         if line.refund_of:
             return "refund"
         if line.allocation == "excluded" and line.allocation_source == "manual":
             return "movement"
-        return "refundReview" if possible_refund else "incoming"
+        if possible_refund:
+            return "refundReview"
+        return "movement" if movement else "incoming"
+    if movement:
+        return "movement"
     if -amount < minimum:
         return "below"
+    if line.allocation == "excluded" and line.allocation_source == "manual":
+        return "excluded"
+    sources = (line.category_source, line.allocation_source)
+    if any(source.startswith("conflict:") for source in sources):
+        return "unresolved"
     if line.allocation == "excluded":
         return "excluded"
-    if uncertain_transfer and line.allocation_source != "manual":
+    if (
+        uncertain_transfer
+        and line.allocation_source != "manual"
+        and not line.allocation_source.startswith("rule:")
+    ):
         return "unresolved"
     if line.system == "unknown" or line.allocation == "unresolved":
         return "unresolved"

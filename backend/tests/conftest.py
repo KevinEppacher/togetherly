@@ -7,6 +7,11 @@ from alembic.config import Config
 from togetherly.persistence.database import open_engine
 
 
+@pytest.fixture(autouse=True)
+def isolate_database(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "local.sqlite3"))
+
+
 @pytest.fixture
 def config(tmp_path, monkeypatch):
     path = tmp_path / "nested" / "test.sqlite3"

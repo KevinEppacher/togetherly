@@ -7,10 +7,12 @@ export function CategorySelect({
   categories,
   value,
   optional = false,
+  rule = false,
 }: {
   categories: Category[];
   value?: string;
   optional?: boolean;
+  rule?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -21,7 +23,9 @@ export function CategorySelect({
         required={!optional}
         defaultValue={value || ""}
       >
-        <option value="">{t(optional ? "keep" : "choose")}</option>
+        <option value="">
+          {t(rule ? "unspecified" : optional ? "keep" : "choose")}
+        </option>
         {categories
           .filter((c) => c.is_active)
           .map((c) => (
@@ -37,10 +41,12 @@ export function AllocationSelect({
   data,
   value,
   optional = false,
+  rule = false,
 }: {
   data: Workspace;
   value?: string;
   optional?: boolean;
+  rule?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -51,7 +57,9 @@ export function AllocationSelect({
         defaultValue={value ?? (optional ? "" : "unresolved")}
       >
         {optional && <option value="">{t("keep")}</option>}
-        <option value="unresolved">{t("unresolved")}</option>
+        <option value="unresolved">
+          {t(rule ? "unspecified" : "unresolved")}
+        </option>
         {data.members.length === 2 && (
           <>
             <option value="shared">{t("shared")}</option>
@@ -62,6 +70,7 @@ export function AllocationSelect({
             ))}
           </>
         )}
+        <option value="payer">{t("payer")}</option>
         <option value="excluded">{t("excluded")}</option>
       </select>
     </label>

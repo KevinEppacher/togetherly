@@ -27,7 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 with app.state.sessions.begin() as session:
                     repo.reserve_import_writer(session)
                     for home in repo.households(session):
-                        classify(session, home.id)
+                        classify(session, home.id, reapply=True)
         except (ValueError, SQLAlchemyError, LookupError):
             raise RuntimeError("expense_initialization_failed") from None
         yield
