@@ -15,6 +15,7 @@ from togetherly.persistence.models import (
 )
 
 from .classification import CATALOG, Rule, normalize, resolve, suggest
+from .refunds import RefundIssue, Refunds
 from .settlement import DEFAULT_MINIMUM
 
 
@@ -95,6 +96,7 @@ def classify(
     session: Session,
     home: UUID,
     *,
+    ids: set[UUID] | None = None,
     batch: UUID | None = None,
     reapply: bool = False,
     only: tuple[Rule, ...] = (),
@@ -126,6 +128,8 @@ def classify(
         .outerjoin(DecisionRow, DecisionRow.transaction_id == TransactionRow.id)
         .where(TransactionRow.household_id == home)
     )
+    if ids is not None:
+        query = query.where(TransactionRow.id.in_(ids))
     if batch:
         query = query.where(TransactionRow.import_batch_id == batch)
     if not reapply:
@@ -220,18 +224,8 @@ def validate(
             raise ValueError
 
 
-def decide(
-    session: Session,
-    home: UUID,
-    ids: set[UUID],
-    category: UUID | None,
-    allocation: str | None,
-    refund: UUID | None,
-) -> None:
-    from .reports import ledger, refund_candidates
-
-    validate(session, home, category, allocation)
-    if not ids or not (category or allocation or refund):
+def selected_rows(session: Session, home: UUID, ids: set[UUID]) -> list[DecisionRow]:
+    if not ids:
         raise ValueError
     rows = session.scalars(
         select(DecisionRow)
@@ -240,23 +234,47 @@ def decide(
     ).all()
     if len(rows) != len(ids):
         raise LookupError
+    return list(rows)
+
+
+def reset(session: Session, home: UUID, ids: set[UUID], field: str) -> None:
+    for row in selected_rows(session, home, ids):
+        if field in ("both", "category") and row.category_source == "manual":
+            row.category_source = "automatic"
+        if (
+            field in ("both", "allocation")
+            and row.allocation_source == "manual"
+            and not row.refund_of
+        ):
+            row.allocation_source = "automatic"
+    classify(session, home, ids=ids, reapply=True)
+
+
+def decide(
+    session: Session,
+    home: UUID,
+    ids: set[UUID],
+    category: UUID | None,
+    allocation: str | None,
+    refund: UUID | None,
+) -> None:
+    from .reports import finalized, ledger
+
+    validate(session, home, category, allocation)
+    if not ids or not (category or allocation or refund):
+        raise ValueError
+    rows = selected_rows(session, home, ids)
     if refund:
         lines = ledger(session, home)
-        day = min(x.day for x in lines if UUID(x.id) in ids)
-        candidates = refund_candidates(session, home, lines, day)
-        origin = next((x for x in candidates if x.id == str(refund)), None)
-        if not origin:
-            raise ValueError
-        corrections = [
-            x for x in lines if UUID(x.id) in ids or x.refund_of == str(refund)
-        ]
-        if any(
-            int(x.amount) <= 0 or x.day < origin.day or x.status == "movement"
-            for x in corrections
-        ):
-            raise ValueError
-        if sum(int(x.amount) for x in corrections) > -int(origin.amount):
-            raise ValueError
+        credits = [x for x in lines if UUID(x.id) in ids]
+        refunds = Refunds(lines, finalized(session, home))
+        _, remaining = refunds.available(
+            str(refund), min(x.day for x in credits), credits
+        )
+        if sum(int(x.amount) for x in credits) > remaining:
+            raise RefundIssue("refundLimit")
+    elif allocation and allocation != "excluded" and any(d.refund_of for d in rows):
+        raise RefundIssue("refundLinked")
     for d in rows:
         if category:
             d.category_id, d.category_source = category, "manual"

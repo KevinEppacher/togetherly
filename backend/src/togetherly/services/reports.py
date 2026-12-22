@@ -27,7 +27,16 @@ from .classification import (
     normalize,
     winning_rules,
 )
-from .settlement import DEFAULT_MINIMUM, Coverage, Line, Report, calculate, status
+from .refunds import MerchantEvidence, RefundIssue, Refunds
+from .settlement import (
+    DEFAULT_MINIMUM,
+    Coverage,
+    Line,
+    Report,
+    allocate,
+    calculate,
+    status,
+)
 
 
 def minimum(session: Session, home: UUID) -> int:
@@ -74,9 +83,14 @@ def ledger(
         select(TransactionRow, DecisionRow)
         .join(DecisionRow, DecisionRow.transaction_id == TransactionRow.id)
         .where(TransactionRow.household_id == home)
-        .order_by(TransactionRow.booking_date, TransactionRow.id)
+        .order_by(
+            TransactionRow.booking_date,
+            TransactionRow.amount_minor > 0,
+            TransactionRow.id,
+        )
     )
     lines = []
+    merchants = MerchantEvidence()
     for tx, d in rows:
         if projected:
             d = projected.get(tx.id, d)
@@ -89,18 +103,6 @@ def ledger(
         uncertain = any(
             contains_word(text, term)
             for term in ("überweisung", "transfer", "übertrag")
-        )
-        refund = any(
-            word in text
-            for word in (
-                "rückgabe",
-                "refund",
-                "erstattung",
-                "retoure",
-                "rückzahlung",
-                "storno",
-                "gutschrift",
-            )
         )
         line = Line(
             id=str(tx.id),
@@ -120,8 +122,14 @@ def ledger(
             refund_of=str(d.refund_of) if d.refund_of else None,
         )
         line.status = status(
-            line, limit, internal, possible_refund=refund, uncertain_transfer=uncertain
+            line,
+            limit,
+            internal,
+            possible_refund=merchants.possible(line, text, tx.counterparty_iban),
+            uncertain_transfer=uncertain,
         )
+        if tx.amount_minor < 0 and line.status != "movement":
+            merchants.record(line, tx.counterparty_iban)
         sources = (line.category_source, line.allocation_source)
         if any(source.startswith("conflict:") for source in sources):
             if candidates is None:
@@ -130,10 +138,6 @@ def ledger(
                 candidates = {**rules(session, home)}
             line.conflicts = conflict_details(line, candidates)
         lines.append(line)
-    included = {x.id for x in lines if x.status in ("shared", "personal")}
-    for line in lines:
-        if line.status == "refund" and line.refund_of not in included:
-            line.status = "refundReview"
     return lines
 
 
@@ -185,8 +189,6 @@ def coverage(
 def live(session: Session, home: UUID, start: date, end: date) -> Report:
     lines = ledger(session, home)
     people = {str(m.id): m.display_name for m in repo.residents(session, home)}
-    prior = [s for s in history(session, home) if s.status in ("settled", "open")]
-    lines = historical_origins(lines, prior, start)
     report = calculate(
         start,
         end,
@@ -194,6 +196,7 @@ def live(session: Session, home: UUID, start: date, end: date) -> Report:
         people,
         lines,
         coverage(session, home, start, end, lines),
+        finalized(session, home),
     )
 
     report.version = hashlib.sha256(
@@ -244,42 +247,49 @@ def history(session: Session, home: UUID) -> list[Snapshot]:
     return result
 
 
-def refund_origin(line: Line, prior: list[Snapshot]) -> Line:
-    periods = [s for s in prior if s.report.start <= line.day <= s.report.end]
-    if not periods:
-        return line
-    if len(periods) == 1:
-        for saved in periods[0].report.lines:
-            if saved.id == line.id:
-                return saved
-    return line.model_copy(update={"status": "unresolved", "shares": {}})
+def finalized(session: Session, home: UUID) -> list[Report]:
+    return [s.report for s in history(session, home) if s.status in ("settled", "open")]
+
+
+def review(session: Session, home: UUID) -> list[Line]:
+    lines = ledger(session, home)
+    members = [str(m.id) for m in repo.residents(session, home)]
+    if len(members) == 2:
+        allocate(lines, members, finalized(session, home))
+    return sorted(lines, key=lambda x: -abs(int(x.amount)))
 
 
 def refund_candidates(
-    session: Session, home: UUID, lines: list[Line], day: date
+    session: Session,
+    home: UUID,
+    lines: list[Line],
+    day: date,
+    credit: UUID | None = None,
 ) -> list[Line]:
-    prior = [
-        s
-        for s in history(session, home)
-        if s.status in ("settled", "open") and s.report.end < day
-    ]
+    refunds = Refunds(lines, finalized(session, home))
+    selected = refunds.live.get(str(credit))
+    if credit and (
+        not selected
+        or selected.day != day
+        or int(selected.amount) <= 0
+        or selected.status == "movement"
+    ):
+        return []
     result = []
     for line in lines:
-        if line.day <= day and int(line.amount) < 0:
-            origin = refund_origin(line, prior)
-            if origin.status in ("personal", "shared"):
-                result.append(origin)
+        if line.day > day or int(line.amount) >= 0:
+            continue
+        try:
+            origin, remaining = refunds.available(
+                line.id, day, [selected] if selected else []
+            )
+        except RefundIssue:
+            continue
+        if remaining > 0:
+            result.append(
+                origin.model_copy(update={"refundable_before": str(remaining)})
+            )
     return sorted(result, key=lambda x: x.day, reverse=True)
-
-
-def historical_origins(
-    lines: list[Line], prior: list[Snapshot], start: date
-) -> list[Line]:
-    origins = {x.refund_of for x in lines if x.day >= start and x.refund_of}
-    return [
-        refund_origin(line, prior) if line.id in origins and line.day < start else line
-        for line in lines
-    ]
 
 
 class StaleReport(Exception):

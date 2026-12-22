@@ -1,3 +1,5 @@
+import { useState } from "react";
+import type { ResetField } from "../../api/expenses";
 import { useTranslation } from "react-i18next";
 import type { Workspace } from "../../workspace";
 import type { Category } from "../../api/transactions";
@@ -109,5 +111,36 @@ export function ScopeFilters({
         </select>
       </label>
     </>
+  );
+}
+
+export function AutomaticRules({
+  disabled,
+  apply,
+}: {
+  disabled: boolean;
+  apply: (field: ResetField) => void;
+}) {
+  const { t } = useTranslation();
+  const [field, setField] = useState<ResetField>("allocation");
+  return (
+    <div className="line">
+      <label>
+        {t("resetField")}
+        <select
+          value={field}
+          onChange={(event) => setField(event.target.value as ResetField)}
+        >
+          {(["allocation", "category", "both"] as const).map((key) => (
+            <option key={key} value={key}>
+              {t(key === "both" ? "resetBoth" : key)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" disabled={disabled} onClick={() => apply(field)}>
+        {t("automaticRules")}
+      </button>
+    </div>
   );
 }

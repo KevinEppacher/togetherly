@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  resetDecisions,
   getRefundCandidates,
   getReview,
   getMinimum,
@@ -13,13 +14,14 @@ import { useResource } from "../hooks/useResource";
 import { useExpenseAction } from "../hooks/useExpenseAction";
 import { Feedback } from "../components/Feedback";
 import {
+  AutomaticRules,
   ScopeFilters,
   AllocationSelect,
   CategorySelect,
 } from "../components/expenses/Controls";
 import { RuleEditor } from "../components/expenses/RuleEditor";
 import { ExpenseTable } from "../components/expenses/ExpenseTable";
-import { filterReview, label } from "../domain/expenses";
+import { filterReview, reviewStatus, label } from "../domain/expenses";
 import { day, money } from "../i18n/financial";
 import type { Workspace } from "../workspace";
 
@@ -38,7 +40,7 @@ function Filters({
       <div className="fields filters">
         <label>
           {t("status")}
-          <select name="status" defaultValue={query.get("status") || "pending"}>
+          <select name="status" defaultValue={reviewStatus(query)}>
             {[
               "pending",
               "all",
@@ -48,6 +50,7 @@ function Filters({
               "below",
               "excluded",
               "incoming",
+              "dismissed",
               "movement",
               "refund",
               "refundReview",
@@ -91,15 +94,26 @@ function Filters({
 
 function RefundOptions({ base, credit }: { base: string; credit: Expense }) {
   const { t, i18n } = useTranslation();
-  const candidates = useResource(getRefundCandidates(base, credit.day));
+  const candidates = useResource(
+    getRefundCandidates(base, credit.day, credit.id),
+  );
   if (!candidates.data)
     return <option disabled>{t(candidates.error ?? "loading")}</option>;
   return (
     <>
+      {!candidates.data.length && (
+        <option disabled>{t("noRefundCandidates")}</option>
+      )}
       {candidates.data.map((x) => (
         <option key={x.id} value={x.id}>
           {day(i18n.language, x.day)} · {x.bank} · {x.counterparty}{" "}
-          {x.description} · {money(i18n.language, x.amount, "EUR")}
+          {x.description} · {money(i18n.language, x.amount, "EUR")}{" "}
+          {x.refundable_before && (
+            <>
+              · {t("availableRefund")}{" "}
+              {money(i18n.language, x.refundable_before, "EUR")}
+            </>
+          )}
         </option>
       ))}
     </>
@@ -114,6 +128,16 @@ export function ReviewPage({ data }: { data: Workspace }) {
   const [source, setSource] = useState<Expense>();
   const { pending, error, save } = useExpenseAction();
   const query = new URLSearchParams(location.search);
+  const destination =
+    query.get("from") === "settlement"
+      ? () =>
+          householdRoute(data.householdId, "settlement") +
+          "?" +
+          new URLSearchParams({
+            start: query.get("start") || "",
+            end: query.get("end") || "",
+          })
+      : undefined;
   const names = Object.fromEntries(
     data.members.map((m) => [m.id, m.display_name]),
   );
@@ -127,17 +151,19 @@ export function ReviewPage({ data }: { data: Workspace }) {
     const form = new FormData(event.currentTarget);
     const value = (key: string) => String(form.get(key) || "") || undefined;
     const refund_of = value("refund");
-    save(() =>
-      decide(
-        data.base,
-        refund_of
-          ? { ids, refund_of }
-          : {
-              ids,
-              allocation: value("allocation"),
-              category_id: value("category_id"),
-            },
-      ),
+    save(
+      () =>
+        decide(
+          data.base,
+          refund_of
+            ? { ids, refund_of }
+            : {
+                ids,
+                allocation: value("allocation"),
+                category_id: value("category_id"),
+              },
+        ),
+      destination,
     );
   }
   function learn(item: Expense) {
@@ -148,10 +174,21 @@ export function ReviewPage({ data }: { data: Workspace }) {
     return <Feedback error={list.error || options.error || minimum.error} />;
   const rows = filterReview(list.data, query);
   const selected = rows?.filter((x) => ids.includes(x.id)) ?? [];
-  const credit = selected.length === 1 && BigInt(selected[0].amount) > 0n;
+  const credit =
+    selected.length === 1 &&
+    selected[0].status !== "movement" &&
+    BigInt(selected[0].amount) > 0n;
   return (
     <>
       <h1>{t("review")}</h1>
+      {query.has("id") && (
+        <div className="line">
+          <a href={householdRoute(data.householdId, "review")}>
+            {t("reviewQueue")}
+          </a>
+          {destination && <a href={destination()}>{t("settlement")}</a>}
+        </div>
+      )}
       {data.members.length !== 2 && <p className="warning">{t("twoOnly")}</p>}
       {source && (
         <RuleEditor
@@ -186,6 +223,22 @@ export function ReviewPage({ data }: { data: Workspace }) {
                   {t("oneTime", { count: ids.length })}
                 </button>
               </div>
+              {selected.some(
+                (x) =>
+                  x.category_source === "manual" ||
+                  (x.allocation_source === "manual" && !x.refund_of),
+              ) && (
+                <AutomaticRules
+                  disabled={pending}
+                  apply={(field) =>
+                    save(
+                      () => resetDecisions(data.base, ids, field),
+                      destination,
+                    )
+                  }
+                />
+              )}
+              {selected.some((x) => x.refund_of) && <p>{t("refundLinked")}</p>}
               {credit && (
                 <label>
                   {t("refundHint")}

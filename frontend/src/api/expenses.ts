@@ -246,7 +246,18 @@ export const getRecommendation = (base: string) => ({
   decode: recommendation,
 });
 
-export const getRefundCandidates = (base: string, day: string) => ({
-  path: base + "/refund-candidates?" + new URLSearchParams({ day }),
+export const getRefundCandidates = (
+  base: string,
+  day: string,
+  credit: string,
+) => ({
+  path: base + "/refund-candidates?" + new URLSearchParams({ day, credit }),
   decode: lines,
 });
+
+export type ResetField = "both" | "category" | "allocation";
+export const resetDecisions = (
+  base: string,
+  ids: string[],
+  field: ResetField,
+) => sendJson(base + "/decisions/reset", { ids, field }, changed);

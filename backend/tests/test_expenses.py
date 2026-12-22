@@ -8,7 +8,14 @@ from test_management import PERIOD, setup, upload
 
 from togetherly.main import create_app
 from togetherly.services.classification import Rule, resolve, suggest
-from togetherly.services.settlement import Line, calculate, rank, split, status
+from togetherly.services.settlement import (
+    Coverage,
+    Line,
+    calculate,
+    rank,
+    split,
+    status,
+)
 
 DAY = date(2026, 9, 1)
 DATES = {"start": "2026-09-01", "end": "2026-09-30"}
@@ -716,12 +723,19 @@ def test_raiffeisen_credit_and_cross_period_frozen_responsibility(engine):
 
 
 def test_missing_or_ambiguous_snapshot_origin_requires_review():
-    from togetherly.services.reports import Snapshot, historical_origins
+    from togetherly.services.reports import Snapshot
 
     original = line(-1500)
     credit = line(500, refund_of=original.id)
     credit.day = date(2026, 10, 1)
-    report = calculate(DAY, DAY, 1000, PEOPLE, [original], [])
+    report = calculate(
+        DAY,
+        DAY,
+        1000,
+        PEOPLE,
+        [original],
+        [Coverage(account="a", name="A", complete=True, ranges=[])],
+    )
     snapshot = Snapshot(
         id=uuid4(),
         created="",
@@ -738,7 +752,14 @@ def test_missing_or_ambiguous_snapshot_origin_requires_review():
             )
         ],
     ):
-        rows = historical_origins([original, credit], prior, credit.day)
-        result = calculate(credit.day, credit.day, 1000, PEOPLE, rows, [])
+        result = calculate(
+            credit.day,
+            credit.day,
+            1000,
+            PEOPLE,
+            [original, credit],
+            [],
+            [s.report for s in prior],
+        )
         assert result.pending == 1 and result.lines[0].status == "refundReview"
         assert result.included == "0"

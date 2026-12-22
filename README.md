@@ -13,6 +13,14 @@ Togetherly is a local, self-hosted web app for two partners to review George and
 7. Open **Settlement** to check coverage, expenses, shares and the proposed reimbursement. Each partner’s balance equals payments minus assigned costs. The original payer takes the extra cent on odd equal splits. Missing statements, incomplete coverage and unresolved eligible items make the result provisional.
 8. Save the settlement. Provisional saves and overlaps need explicit acknowledgement. Open **Settlement history** to inspect the frozen breakdown or create a correction for the same dates. Only the latest open revision can be marked settled. Do this after actual payment or when nothing is due. No money moves automatically. Do not reimburse overlapping periods or superseded revisions twice.
 
+### Correcting decisions and refunds
+
+Manual category and responsibility choices stay in effect when rules change. Choosing **Unresolved** also counts as a manual choice. To follow the current rules again, open **Review**, switch the status to **All** if needed, select one or more bookings, choose the field or both fields and click **Apply automatic rules**. Missing or conflicting decisions return to review. Resetting preserves explicit refund links.
+
+A credit with a refund keyword, a recognized expense category or rule, or a matching merchant or IBAN from outgoing payments can make a settlement provisional. Review each flagged credit. Link it to the original purchase or explicitly exclude it. To find a missed refund, check incoming payments. Changed merchant descriptions can escape detection. A matching name or amount never creates a link automatically.
+
+Earlier open and settled reports preserve both the original split and partial refunds. A €100 expense with €50 already refunded has €50 left even if someone changes the live decisions. If earlier reports overlap or disagree, check the saved periods and correct the relevant revision before linking another credit. Changing a live decision leaves saved results intact.
+
 ### Recurring expenses
 
 A keyword such as `BILLA` matches either field, ignoring case and repeated whitespace. Use advanced options to narrow the match or customize its name. Existing exact and single-field rules retain their settings. Both EUR limits are inclusive. For example, assign Trafik up to 20.00 to the original payer and from 20.01 to both partners. The household minimum still applies first.

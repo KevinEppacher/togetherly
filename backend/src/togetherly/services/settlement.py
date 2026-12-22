@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .classification import RuleReference
+from .refunds import RefundIssue, Refunds
 
 DEFAULT_MINIMUM = 1000
 
@@ -113,7 +114,7 @@ def status(
         if line.refund_of:
             return "refund"
         if line.allocation == "excluded" and line.allocation_source == "manual":
-            return "movement"
+            return "dismissed"
         if possible_refund:
             return "refundReview"
         return "movement" if movement else "incoming"
@@ -139,11 +140,13 @@ def status(
     return "shared" if line.allocation == "shared" else "personal"
 
 
-def allocate(lines: list[Line], people: list[str]) -> None:
+def allocate(
+    lines: list[Line], people: list[str], history: list[Report] | None = None
+) -> None:
     expenses = {
         line.id: line for line in lines if line.status in ("shared", "personal")
     }
-    remaining = {key: -int(line.amount) for key, line in expenses.items()}
+    refunds = Refunds(lines, history or [])
     for line in expenses.values():
         line.shares = {
             k: str(v)
@@ -154,15 +157,18 @@ def allocate(lines: list[Line], people: list[str]) -> None:
     for line in sorted(lines, key=lambda item: (item.day, item.id)):
         if not line.refund_of or line.status == "movement":
             continue
-        origin = expenses.get(line.refund_of)
-        if not origin:
+        try:
+            origin, before = refunds.balance(
+                line.refund_of, line.day, before_id=line.id
+            )
+            after = before - int(line.amount)
+            if after < 0 or int(line.amount) <= 0:
+                raise RefundIssue("refundLimit")
+        except RefundIssue as error:
+            if history is None and str(error) == "refundLimit":
+                raise
             line.status = "refundReview"
             continue
-        before = remaining[origin.id]
-        after = before - int(line.amount)
-        if after < 0 or int(line.amount) <= 0 or line.day < origin.day:
-            raise ValueError
-        remaining[origin.id] = after
         old = split(before, origin.payer, origin.allocation, people)
         new = split(after, origin.payer, origin.allocation, people)
         line.shares = {k: str(new[k] - old[k]) for k in people}
@@ -227,11 +233,12 @@ def calculate(
     people: dict[str, str],
     lines: list[Line],
     coverage: list[Coverage],
+    history: list[Report] | None = None,
 ) -> Report:
     if len(people) != 2 or start > end:
         raise ValueError
     lines = [line.model_copy(update={"shares": {}}) for line in lines]
-    allocate(lines, list(people))
+    allocate(lines, list(people), history)
     period = [line for line in lines if start <= line.day <= end]
     included = [line for line in period if line.shares]
     members = []

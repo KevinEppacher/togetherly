@@ -108,6 +108,9 @@ export function ExpenseTable({
                   {allocationName(t, x.allocation, names)} ·{" "}
                   {provenance(t, x.allocation_source)}
                 </small>
+                {x.refund_of && x.status === "refundReview" && (
+                  <p className="warning">{t("refundHistory")}</p>
+                )}
                 {x.refund_of && (
                   <small>
                     {t("refundOf")} {x.refund_of}

@@ -303,7 +303,7 @@ it("inspects saved matches safely without editing or writing", async () => {
   expect(request.mock.calls.at(-1)?.[0]).toMatch(/preview\?key=test$/);
 });
 
-function setupSettlement() {
+function setupSettlement(initial = report) {
   let updated = false;
   const request = vi.fn(async (url: string, options: RequestInit) => {
     if (url.endsWith("recommendation"))
@@ -328,7 +328,7 @@ function setupSettlement() {
               creditor: null,
               reimbursement: "0",
             }
-          : report,
+          : initial,
       );
     throw new Error(options.method);
   });
@@ -496,5 +496,80 @@ it.each(["en", "de-AT"] as const)(
     expect(
       screen.getByLabelText<HTMLSelectElement>(strings.allocation).value,
     ).toBe("second");
+  },
+);
+
+const credit = {
+  ...booking,
+  id: "credit",
+  amount: "500",
+  status: "refundReview",
+};
+it("links a possible refund to review with the settlement dates", async () => {
+  setupSettlement({ ...report, lines: [credit] });
+  const link = await screen.findByRole("link", { name: en.refundReview });
+  expect(link.getAttribute("href")).toBe(
+    "/households/one/review?id=credit&start=2026-09-01&end=2026-09-30&from=settlement",
+  );
+});
+
+function openReview(rows: Expense[], query: string) {
+  window.history.replaceState(null, "", query);
+  const request = vi.fn(async (url: string, options: RequestInit) => {
+    if (options.method === "POST")
+      return Response.json({ detail: "refundLimit" }, { status: 422 });
+    if (url.endsWith("/categories")) return Response.json(categories);
+    if (url.endsWith("/minimum")) return Response.json({ minimum: "1000" });
+    if (url.includes("/refund-candidates?"))
+      return Response.json([{ ...booking, refundable_before: "400" }]);
+    return Response.json(rows);
+  });
+  vi.stubGlobal("fetch", request);
+  render(<ReviewPage data={data} />);
+  return request;
+}
+
+it("shows a direct non-pending booking and resets only selected fields", async () => {
+  const request = openReview(
+    [{ ...small, allocation_source: "manual" }, booking],
+    "?id=two",
+  );
+  await screen.findByText("Small");
+  expect(screen.queryByText(booking.description)).toBeNull();
+  screen.getByRole("link", { name: en.reviewQueue });
+  fireEvent.click(screen.getByLabelText(/Select all/));
+  change(screen.getByLabelText(en.resetField), "category");
+  fireEvent.click(screen.getByRole("button", { name: en.automaticRules }));
+  await screen.findByText(en.refundLimit);
+  const [url, options] = request.mock.calls.at(-1)!;
+  expect(url).toBe("/api/households/one/decisions/reset");
+  expect(JSON.parse(String(options.body))).toEqual({
+    field: "category",
+    ids: ["two"],
+  });
+});
+
+it.each(["link", "exclude"])(
+  "submits a credit decision to %s from review",
+  async (action) => {
+    const request = openReview(
+      [credit],
+      "?id=credit&start=2026-09-01&end=2026-09-30&from=settlement",
+    );
+    fireEvent.click(await screen.findByLabelText(/Select all/));
+    await screen.findByRole("option", { name: /Available/ });
+    expect(
+      screen.getByRole("link", { name: en.settlement }).getAttribute("href"),
+    ).toContain("settlement?start=2026-09-01&end=2026-09-30");
+    if (action === "link") change(screen.getByLabelText(en.refundHint), "one");
+    else change(screen.getByLabelText(en.allocation), "excluded");
+    fireEvent.click(screen.getByRole("button", { name: /Apply once/ }));
+    await screen.findByText(en.refundLimit);
+    expect(JSON.parse(String(request.mock.calls.at(-1)![1].body))).toEqual({
+      ids: ["credit"],
+      ...(action === "link"
+        ? { refund_of: "one" }
+        : { allocation: "excluded" }),
+    });
   },
 );
