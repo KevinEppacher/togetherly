@@ -573,3 +573,35 @@ it.each(["link", "exclude"])(
     });
   },
 );
+
+it("explains the saved period before linking a missed credit", async () => {
+  const missed = { ...credit, status: "incoming", correction: period };
+  openReview([missed], "?id=credit");
+  fireEvent.click(await screen.findByLabelText(/Select all/));
+  await screen.findByText(/Linking this credit changes the calculation/);
+  await screen.findByRole("option", { name: /Available/ });
+});
+
+it("blocks a provisional correction even after a legacy provisional revision", async () => {
+  const original = {
+    ...snapshot,
+    id: "original",
+    status: "superseded",
+    report: { ...report, provisional: false },
+  };
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url.endsWith("settlements")
+        ? [{ ...snapshot, previous: original.id }, original]
+        : report,
+    ),
+  );
+  window.history.replaceState(null, "", "?month=2026-09");
+  render(<ReportPage data={data} dashboard={false} />);
+  await screen.findByText(en.provisionalRevision);
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: en.saveRevision })
+      .disabled,
+  ).toBe(true);
+  expect(screen.queryByLabelText(en.acceptProvisional)).toBeNull();
+});

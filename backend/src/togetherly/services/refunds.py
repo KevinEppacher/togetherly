@@ -101,7 +101,8 @@ class Refunds:
             if int(credit.amount) <= 0 or credit.status == "movement":
                 raise RefundIssue()
             frozen = self.effective(credit, date.max)
-            if frozen is not credit and frozen.refund_of != key:
+            # An explicit link can correct a missed credit, never redirect a saved refund.
+            if frozen is not credit and frozen.refund_of not in (None, key):
                 raise RefundIssue()
         return self.balance(key, day, omit=frozenset(x.id for x in credits))
 

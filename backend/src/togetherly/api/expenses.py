@@ -162,7 +162,7 @@ def reset(selected: Selected, session: Database, data: Reset) -> Changed:
 
 
 @router.get("/review")
-def review(selected: Selected, session: Database) -> list[Line]:
+def review(selected: Selected, session: Database) -> list[reports.ReviewLine]:
     return reports.review(session, selected)
 
 
@@ -200,6 +200,8 @@ def history(selected: Selected, session: Database) -> list[reports.Snapshot]:
 def save(selected: Selected, session: Database, data: reports.Save) -> Changed:
     try:
         return Changed(id=reports.save(session, selected, data))
+    except reports.ProvisionalRevision:
+        raise HTTPException(422, "provisionalRevision") from None
     except reports.StaleReport:
         raise HTTPException(409, "staleReport") from None
 

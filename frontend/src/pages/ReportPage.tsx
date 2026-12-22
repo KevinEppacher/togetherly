@@ -89,6 +89,12 @@ function Live({ data, dashboard }: Props) {
           >
             {t("lastFinal")} · {format(latest.report)} · {t(latest.status)}
           </a>
+          {latest.status === "superseded" && (
+            <p className="warning">{t("provisionalRevision")}</p>
+          )}
+          {dashboard && latest.previous && (
+            <p className="warning">{t("revisionPayment")}</p>
+          )}
           {dashboard && <Reimbursement report={latest.report} />}
         </div>
       )}
