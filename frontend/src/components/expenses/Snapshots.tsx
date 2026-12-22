@@ -41,6 +41,14 @@ export function SaveForm({
       x.report.end === period.end,
   );
   const previous = same[0];
+  const blocked =
+    report.provisional &&
+    history.some(
+      (s) =>
+        !s.report.provisional &&
+        s.report.start === period.start &&
+        s.report.end === period.end,
+    );
   const overlap = history.some(
     (s) => s.id !== previous?.id && overlaps(s, period),
   );
@@ -69,7 +77,8 @@ export function SaveForm({
           {t("overlapWarning")}
         </label>
       )}
-      {report.provisional && (
+      {blocked && <p className="warning">{t("provisionalRevision")}</p>}
+      {report.provisional && !blocked && (
         <label className="check">
           <input type="checkbox" required name="provisional" />
           {t("acceptProvisional")}
@@ -81,7 +90,7 @@ export function SaveForm({
           {t("refresh")}
         </button>
       )}
-      <button disabled={pending}>
+      <button disabled={pending || blocked}>
         {t(previous ? "saveRevision" : "saveSettlement")}
       </button>
     </form>
@@ -117,6 +126,7 @@ export function SavedCard({
           </a>
           <strong>{t(status)}</strong>
         </div>
+        {previous && <p className="warning">{t("revisionPayment")}</p>}
         <Reimbursement report={report} />
         <p>
           {t("joint")} · {money(i18n.language, report.joint, "EUR")}

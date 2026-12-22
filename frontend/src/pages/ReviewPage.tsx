@@ -120,7 +120,7 @@ function RefundOptions({ base, credit }: { base: string; credit: Expense }) {
   );
 }
 export function ReviewPage({ data }: { data: Workspace }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const list = useResource(getReview(data.base));
   const options = useResource(categories(data.base));
   const minimum = useResource(getMinimum(data.base));
@@ -163,7 +163,12 @@ export function ReviewPage({ data }: { data: Workspace }) {
                 category_id: value("category_id"),
               },
         ),
-      destination,
+      refund_of && correction
+        ? () =>
+            householdRoute(data.householdId, "settlement") +
+            "?" +
+            new URLSearchParams(correction)
+        : destination,
     );
   }
   function learn(item: Expense) {
@@ -174,6 +179,7 @@ export function ReviewPage({ data }: { data: Workspace }) {
     return <Feedback error={list.error || options.error || minimum.error} />;
   const rows = filterReview(list.data, query);
   const selected = rows?.filter((x) => ids.includes(x.id)) ?? [];
+  const correction = selected.length === 1 ? selected[0].correction : null;
   const credit =
     selected.length === 1 &&
     selected[0].status !== "movement" &&
@@ -239,6 +245,14 @@ export function ReviewPage({ data }: { data: Workspace }) {
                 />
               )}
               {selected.some((x) => x.refund_of) && <p>{t("refundLinked")}</p>}
+              {credit && correction && (
+                <p className="warning">
+                  {t("refundCorrection", {
+                    start: day(i18n.language, correction.start),
+                    end: day(i18n.language, correction.end),
+                  })}
+                </p>
+              )}
               {credit && (
                 <label>
                   {t("refundHint")}

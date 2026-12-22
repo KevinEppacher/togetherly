@@ -247,16 +247,50 @@ def history(session: Session, home: UUID) -> list[Snapshot]:
     return result
 
 
+def financial_history(snapshots: list[Snapshot]) -> list[Snapshot]:
+    """Follow legacy provisional revisions back to the last valid report."""
+    by_id = {s.id: s for s in snapshots}
+    result = {}
+    for head in snapshots:
+        if head.status == "superseded":
+            continue
+        current = head
+        while current.report.provisional and current.previous:
+            current = by_id[current.previous]
+        if not current.report.provisional:
+            result[current.id] = current
+    return list(result.values())
+
+
 def finalized(session: Session, home: UUID) -> list[Report]:
-    return [s.report for s in history(session, home) if s.status in ("settled", "open")]
+    return [s.report for s in financial_history(history(session, home))]
 
 
-def review(session: Session, home: UUID) -> list[Line]:
+class Period(BaseModel):
+    start: date
+    end: date
+
+
+class ReviewLine(Line):
+    correction: Period | None = None
+
+
+def review(session: Session, home: UUID) -> list[ReviewLine]:
     lines = ledger(session, home)
     members = [str(m.id) for m in repo.residents(session, home)]
+    reports = finalized(session, home)
     if len(members) == 2:
-        allocate(lines, members, finalized(session, home))
-    return sorted(lines, key=lambda x: -abs(int(x.amount)))
+        allocate(lines, members, reports)
+    periods = {
+        saved.id: Period(start=report.start, end=report.end)
+        for report in reports
+        for saved in report.lines
+        if int(saved.amount) > 0
+    }
+    return [
+        ReviewLine(**line.model_dump(), correction=periods.get(line.id))
+        for line in sorted(lines, key=lambda x: -abs(int(x.amount)))
+    ]
 
 
 def refund_candidates(
@@ -292,6 +326,10 @@ def refund_candidates(
     return sorted(result, key=lambda x: x.day, reverse=True)
 
 
+class ProvisionalRevision(Exception):
+    pass
+
+
 class StaleReport(Exception):
     pass
 
@@ -309,7 +347,15 @@ def save(session: Session, home: UUID, data: Save) -> UUID:
     report = live(session, home, data.start, data.end)
     if data.version != report.version:
         raise StaleReport
-    active = [s for s in history(session, home) if s.status != "superseded"]
+    snapshots = history(session, home)
+    if report.provisional and any(
+        not s.report.provisional
+        and s.report.start == data.start
+        and s.report.end == data.end
+        for s in snapshots
+    ):
+        raise ProvisionalRevision
+    active = [s for s in snapshots if s.status != "superseded"]
     if data.previous and not any(
         s.id == data.previous
         and s.report.start == data.start
@@ -361,7 +407,7 @@ def recommendation(session: Session, home: UUID) -> Recommendation:
         raise LookupError
     today = utc_now().astimezone(ZoneInfo(household.timezone)).date()
     latest = max(
-        (s for s in history(session, home) if s.status in ("settled", "open")),
+        financial_history(history(session, home)),
         key=lambda s: s.report.end,
         default=None,
     )

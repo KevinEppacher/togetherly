@@ -161,9 +161,19 @@ export const getRules = (base: string, source?: string) => ({
     base + "/rules" + (source ? "?source=" + encodeURIComponent(source) : ""),
   decode: rules,
 });
+const correctionPeriod = object((r) => ({
+  start: string(r.start),
+  end: string(r.end),
+}));
+const reviewLines = list(
+  object((r) => ({
+    ...line(r),
+    correction: r.correction == null ? null : correctionPeriod(r.correction),
+  })),
+);
 export const getReview = (base: string) => ({
   path: base + "/review",
-  decode: lines,
+  decode: reviewLines,
 });
 export const getHistory = (base: string) => ({
   path: base + "/settlements",

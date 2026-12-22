@@ -1,13 +1,17 @@
 from datetime import date
+from uuid import UUID, uuid4
 
 import pytest
 from bank_samples import elba, george, george_row
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 from test_expenses import DAY, PEOPLE, bank, line
 from test_management import setup, upload
 
 from togetherly.main import create_app
-from togetherly.services.settlement import Coverage, calculate
+from togetherly.models import utc_now
+from togetherly.persistence.models import SettlementRow
+from togetherly.services.settlement import Coverage, Report, calculate
 
 
 @pytest.fixture
@@ -99,7 +103,81 @@ def test_merchant_evidence_never_links_credits(home):
     )
 
 
-def test_finalized_partial_refund_survives_live_changes(home):
+def complete_period(
+    client: TestClient,
+    path: str,
+    period: dict[str, str],
+    amount: str,
+    debtor: str | None,
+    previous: str | None = None,
+) -> str:
+    report = client.get(path + "/report", params=period).json()
+    assert report["reimbursement"] == amount and report["debtor"] == debtor
+    key = client.post(
+        path + "/settlements",
+        json={**period, "version": report["version"], "previous": previous},
+    ).json()["id"]
+    assert client.post(path + "/settlements/" + key + "/complete", json={}).is_success
+    return key
+
+
+def test_missed_refund_requires_a_saved_correction(home):
+    client, path, left, right, a, b, cats = home
+    coverage = {"coverage_start": "2026-09-01", "coverage_end": "2026-11-30"}
+    raw = george(
+        george_row("IKEA", amount="-100,00"),
+        george_row("Other reference", "01.10.2026", "40,00"),
+        george_row("IKEA", "01.11.2026", "60,00"),
+    )
+    upload(client, left, raw, **coverage)
+    upload(client, right, elba(), **coverage)
+    origin, missed, later = sorted(
+        (x for x in client.get(path + "/review").json() if x["payer"] == a),
+        key=lambda x: x["day"],
+    )
+    assert missed["status"] == "incoming"
+
+    def link(credit):
+        return client.post(
+            path + "/decisions", json={"ids": [credit["id"]], "refund_of": origin["id"]}
+        )
+
+    assert client.post(
+        path + "/decisions",
+        json={
+            "ids": [origin["id"]],
+            "allocation": "shared",
+            "category_id": cats["shopping"],
+        },
+    ).is_success
+    complete_period(
+        client, path, {"start": "2026-09-01", "end": "2026-09-30"}, "5000", b
+    )
+    october = {"start": "2026-10-01", "end": "2026-10-31"}
+    old = complete_period(client, path, october, "0", None)
+    frozen = client.get(path + "/settlements").json()
+    assert (
+        next(x for x in client.get(path + "/review").json() if x["id"] == missed["id"])[
+            "correction"
+        ]
+        == october
+    )
+    assert link(missed).is_success
+    assert client.get(path + "/settlements").json() == frozen
+    assert link(later).json()["detail"] == "refundHistory"
+    complete_period(client, path, october, "2000", a, old)
+    assert client.get(path + "/settlements").json()[1]["report"] == frozen[0]["report"]
+    candidates = client.get(
+        path + "/refund-candidates", params={"day": later["day"], "credit": later["id"]}
+    ).json()
+    assert candidates[0]["refundable_before"] == "6000"
+    assert link(later).is_success
+    complete_period(
+        client, path, {"start": "2026-11-01", "end": "2026-11-30"}, "3000", a
+    )
+
+
+def test_finalized_partial_refund_survives_live_changes(home, engine):
     client, path, left, right, a, b, cats = home
     coverage = {"coverage_start": "2026-09-01", "coverage_end": "2026-11-30"}
     raw = george(
@@ -122,22 +200,55 @@ def test_finalized_partial_refund_survives_live_changes(home):
 
     def save(month, amount, debtor, previous=None):
         dates = {"start": f"2026-{month}-01", "end": f"2026-{month}-28"}
-        report = client.get(path + "/report", params=dates).json()
-        assert report["reimbursement"] == amount and report["debtor"] == debtor
-        key = client.post(
-            path + "/settlements",
-            json=dict(**dates, version=report["version"], previous=previous),
-        ).json()["id"]
-        assert client.post(
-            path + "/settlements/" + key + "/complete", json={}
-        ).is_success
-        return key
+        return complete_period(client, path, dates, amount, debtor, previous)
 
     assert decide(origin, category_id=cats["shopping"], allocation="shared").is_success
     save("09", "5000", b)
     assert decide(first, refund_of=origin).is_success
     old = save("10", "2500", a)
-    save("10", "2500", a, old)
+    current = save("10", "2500", a, old)
+    recommendation = client.get(path + "/recommendation").json()
+    assert recommendation["last"] == current
+    assert decide(first, allocation="excluded").is_success
+    assert client.post(
+        path + "/decisions/reset", json={"ids": [first], "field": "both"}
+    ).is_success
+    october = {"start": "2026-10-01", "end": "2026-10-28"}
+    draft = client.get(path + "/report", params=october).json()
+    assert draft["provisional"]
+    request = {
+        **october,
+        "version": draft["version"],
+        "previous": current,
+        "accept_provisional": True,
+    }
+    rejected = client.post(path + "/settlements", json=request)
+    assert (
+        rejected.status_code == 422
+        and rejected.json()["detail"] == "provisionalRevision"
+    )
+    assert client.get(path + "/settlements").json()[0]["id"] == current
+
+    # Simulate an older installation that accepted this provisional replacement.
+    legacy = uuid4()
+    with Session(engine) as session:
+        parent = session.get(SettlementRow, UUID(current))
+        session.add(
+            SettlementRow(
+                id=legacy,
+                household_id=parent.household_id,
+                start=parent.start,
+                end=parent.end,
+                previous=parent.id,
+                created_at=utc_now().isoformat(),
+                report=Report.model_validate(draft).model_dump_json(),
+            )
+        )
+        session.commit()
+    assert client.get(path + "/recommendation").json() == recommendation
+    assert decide(large, refund_of=origin).json()["detail"] == "refundLimit"
+    assert decide(first, refund_of=origin).is_success
+    save("10", "2500", a, str(legacy))
     frozen = client.get(path + "/settlements").json()
     assert decide(origin, allocation="excluded").is_success
     assert (

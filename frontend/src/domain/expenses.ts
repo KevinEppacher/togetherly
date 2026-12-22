@@ -37,7 +37,10 @@ export function periodFromUrl(): Period {
     end: query.get("end") || month + "-" + new Date(year, index, 0).getDate(),
   };
 }
-export function filterReview(rows: Expense[], query: URLSearchParams) {
+export function filterReview<T extends Expense>(
+  rows: T[],
+  query: URLSearchParams,
+) {
   const status = reviewStatus(query);
   const min = minorUnits(query.get("min_minor") || "0");
   const max = minorUnits(query.get("max_minor") || "92233720368547758.08");

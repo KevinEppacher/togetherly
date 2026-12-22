@@ -21,6 +21,8 @@ A credit with a refund keyword, a recognized expense category or rule, or a matc
 
 Earlier open and settled reports preserve both the original split and partial refunds. A €100 expense with €50 already refunded has €50 left even if someone changes the live decisions. If earlier reports overlap or disagree, check the saved periods and correct the relevant revision before linking another credit. Changing a live decision leaves saved results intact.
 
+For a missed refund in a saved period, select the incoming credit in **Review**, link the original expense and apply the decision. Review the reopened period, resolve outstanding bookings, check coverage and save a revision. Until then, conflicting later refunds require review. A provisional revision cannot replace a finalized result. For older provisional revisions, the last open or settled ancestor remains the reference for refunds and the next period. A valid revision replaces the full result while preserving the original snapshot. Compare the revised balance with transfers already made, including their direction, and settle only the difference. Togetherly does not track or reverse those transfers.
+
 ### Recurring expenses
 
 A keyword such as `BILLA` matches either field, ignoring case and repeated whitespace. Use advanced options to narrow the match or customize its name. Existing exact and single-field rules retain their settings. Both EUR limits are inclusive. For example, assign Trafik up to 20.00 to the original payer and from 20.01 to both partners. The household minimum still applies first.
