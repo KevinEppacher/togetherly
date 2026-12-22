@@ -1,3 +1,5 @@
+import { RulePreview } from "../components/expenses/RulePreview";
+import { range, inputOf } from "../domain/rules";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Workspace } from "../workspace";
@@ -16,18 +18,29 @@ import { RuleEditor } from "../components/expenses/RuleEditor";
 import { Feedback } from "../components/Feedback";
 
 export function RulesPage({ data }: { data: Workspace }) {
-  const { t } = useTranslation();
+  const [show, setShow] = useState<Rule>();
+  const { t, i18n } = useTranslation();
   const rules = useResource(getRules(data.base));
   const list = useResource(categories(data.base));
-  const [editor, setEditor] = useState<Rule | "new">();
+  const [editId, setEditId] = useState<string | undefined>(
+    () => new URLSearchParams(location.search).get("edit") ?? undefined,
+  );
+  const editor =
+    editId === "new" ? "new" : rules.data?.find((x) => x.id === editId);
+
   const { pending, error, save } = useExpenseAction();
   const names = Object.fromEntries(
     data.members.map((m) => [m.id, m.display_name]),
   );
-  function toggle({ id, ...input }: Rule) {
-    save(() =>
-      saveRule(data.base, { ...input, active: !input.active }, false, id),
-    );
+  function inspect(rule?: Rule) {
+    setEditId(undefined);
+    setShow(rule);
+    window.scrollTo(0, 0);
+  }
+  function toggle(rule: Rule) {
+    const input = inputOf(rule);
+    const id = rule.id;
+    save(() => saveRule(data.base, { ...input, active: !input.active }, id));
   }
   function remove(rule: Rule) {
     if (window.confirm(t("removeConfirm", { name: rule.name })))
@@ -45,11 +58,18 @@ export function RulesPage({ data }: { data: Workspace }) {
           data={data}
           categories={list.data}
           rule={editor === "new" ? undefined : editor}
-          close={() => setEditor(undefined)}
+          close={() => setEditId(undefined)}
         />
       ) : (
         <div className="line">
-          <button onClick={() => setEditor("new")}>{t("learn")}</button>
+          <button
+            onClick={() => {
+              setShow(undefined);
+              setEditId("new");
+            }}
+          >
+            {t("learn")}
+          </button>
           <button
             disabled={pending}
             onClick={() => save(() => reapply(data.base, true))}
@@ -69,6 +89,21 @@ export function RulesPage({ data }: { data: Workspace }) {
         </div>
       )}
       {error && <Feedback error={error} />}
+      {show && (
+        <div className="panel">
+          <button className="quiet" onClick={() => setShow(undefined)}>
+            {t("close")}
+          </button>
+          <h2>{show.name}</h2>
+          <RulePreview
+            key={show.id}
+            data={data}
+            id={show.id}
+            input={inputOf(show)}
+            categories={list.data}
+          />
+        </div>
+      )}
       {!rules.data.length ? (
         <p>{t("noRules")}</p>
       ) : (
@@ -96,11 +131,36 @@ export function RulesPage({ data }: { data: Workspace }) {
                 );
                 return (
                   <tr key={rule.id}>
-                    <td>{rule.name}</td>
+                    <td>
+                      {rule.name}
+                      {rule.duplicate_of && (
+                        <div className="warning">
+                          {t("redundant")}{" "}
+                          <button
+                            className="link"
+                            onClick={() =>
+                              inspect(
+                                rules.data?.find(
+                                  (r) => r.id === rule.duplicate_of,
+                                ),
+                              )
+                            }
+                          >
+                            {t("inspectOriginal")}
+                          </button>
+                        </div>
+                      )}
+                      <br />
+                      <button className="link" onClick={() => inspect(rule)}>
+                        {t("matches", { total: rule.count })}
+                      </button>
+                    </td>
                     <td>
                       {t(rule.field)} · {t(rule.mode)}
                       <br />
                       {rule.pattern}
+                      <br />
+                      {range(i18n.language, rule)}
                     </td>
                     <td>
                       {rule.account_id
@@ -110,8 +170,12 @@ export function RulesPage({ data }: { data: Workspace }) {
                           ? names[rule.member_id]
                           : t("allAccounts")}
                     </td>
-                    <td>{category && label(t, category)}</td>
-                    <td>{allocationName(t, rule.allocation, names)}</td>
+                    <td>{category ? label(t, category) : t("unspecified")}</td>
+                    <td>
+                      {rule.allocation === "unresolved"
+                        ? t("unspecified")
+                        : allocationName(t, rule.allocation, names)}
+                    </td>
                     <td>
                       <button
                         className="quiet"
@@ -122,7 +186,14 @@ export function RulesPage({ data }: { data: Workspace }) {
                       </button>
                     </td>
                     <td>
-                      <button className="link" onClick={() => setEditor(rule)}>
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setShow(undefined);
+                          setEditId(rule.id);
+                          window.scrollTo(0, 0);
+                        }}
+                      >
                         {t("editRule")}
                       </button>
                       <button

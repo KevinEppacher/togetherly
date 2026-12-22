@@ -1,8 +1,11 @@
-from datetime import date
+import hashlib
+import json
+from datetime import date, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from togetherly.models import utc_now
@@ -16,7 +19,14 @@ from togetherly.persistence.models import (
     TransactionRow,
 )
 
-from .classification import contains_word, movement, normalize
+from .classification import (
+    Rule,
+    RuleReference,
+    contains_word,
+    movement,
+    normalize,
+    winning_rules,
+)
 from .settlement import DEFAULT_MINIMUM, Coverage, Line, Report, calculate, status
 
 
@@ -25,7 +35,37 @@ def minimum(session: Session, home: UUID) -> int:
     return int(row.minimum) if row else DEFAULT_MINIMUM
 
 
-def ledger(session: Session, home: UUID) -> list[Line]:
+def conflict_details(line: Line, rules: dict[UUID | None, Rule]) -> list[RuleReference]:
+    matches = {
+        key: r
+        for key, r in rules.items()
+        if r.active
+        and r.applies(
+            line.description,
+            line.counterparty,
+            UUID(line.account),
+            UUID(line.payer),
+            int(line.amount),
+        )
+    }
+    winners = []
+    if line.category_source.startswith("conflict:"):
+        winners.extend(winning_rules(list(matches.values()), "category_id"))
+    if line.allocation_source.startswith("conflict:"):
+        winners.extend(winning_rules(list(matches.values()), "allocation"))
+    return [
+        RuleReference(id=key, **rule.model_dump())
+        for key, rule in matches.items()
+        if rule in winners
+    ]
+
+
+def ledger(
+    session: Session,
+    home: UUID,
+    projected: dict[UUID, DecisionRow] | None = None,
+    candidates: dict[UUID | None, Rule] | None = None,
+) -> list[Line]:
     limit = minimum(session, home)
     banks = {a.id: a for a in repo.accounts(session, home)}
     ibans = {a.iban for a in banks.values() if a.iban}
@@ -38,6 +78,8 @@ def ledger(session: Session, home: UUID) -> list[Line]:
     )
     lines = []
     for tx, d in rows:
+        if projected:
+            d = projected.get(tx.id, d)
         bank = banks[tx.account_id]
         category = categories[d.category_id]
         text = normalize((tx.counterparty_name or "") + " " + tx.description)
@@ -51,6 +93,7 @@ def ledger(session: Session, home: UUID) -> list[Line]:
         refund = any(
             word in text
             for word in (
+                "rückgabe",
                 "refund",
                 "erstattung",
                 "retoure",
@@ -79,6 +122,13 @@ def ledger(session: Session, home: UUID) -> list[Line]:
         line.status = status(
             line, limit, internal, possible_refund=refund, uncertain_transfer=uncertain
         )
+        sources = (line.category_source, line.allocation_source)
+        if any(source.startswith("conflict:") for source in sources):
+            if candidates is None:
+                from .decisions import rules
+
+                candidates = {**rules(session, home)}
+            line.conflicts = conflict_details(line, candidates)
         lines.append(line)
     included = {x.id for x in lines if x.status in ("shared", "personal")}
     for line in lines:
@@ -135,7 +185,9 @@ def coverage(
 def live(session: Session, home: UUID, start: date, end: date) -> Report:
     lines = ledger(session, home)
     people = {str(m.id): m.display_name for m in repo.residents(session, home)}
-    return calculate(
+    prior = [s for s in history(session, home) if s.status in ("settled", "open")]
+    lines = historical_origins(lines, prior, start)
+    report = calculate(
         start,
         end,
         minimum(session, home),
@@ -143,6 +195,11 @@ def live(session: Session, home: UUID, start: date, end: date) -> Report:
         lines,
         coverage(session, home, start, end, lines),
     )
+
+    report.version = hashlib.sha256(
+        json.dumps(report.model_dump(mode="json"), sort_keys=True).encode()
+    ).hexdigest()
+    return report
 
 
 class Snapshot(BaseModel):
@@ -187,7 +244,50 @@ def history(session: Session, home: UUID) -> list[Snapshot]:
     return result
 
 
+def refund_origin(line: Line, prior: list[Snapshot]) -> Line:
+    periods = [s for s in prior if s.report.start <= line.day <= s.report.end]
+    if not periods:
+        return line
+    if len(periods) == 1:
+        for saved in periods[0].report.lines:
+            if saved.id == line.id:
+                return saved
+    return line.model_copy(update={"status": "unresolved", "shares": {}})
+
+
+def refund_candidates(
+    session: Session, home: UUID, lines: list[Line], day: date
+) -> list[Line]:
+    prior = [
+        s
+        for s in history(session, home)
+        if s.status in ("settled", "open") and s.report.end < day
+    ]
+    result = []
+    for line in lines:
+        if line.day <= day and int(line.amount) < 0:
+            origin = refund_origin(line, prior)
+            if origin.status in ("personal", "shared"):
+                result.append(origin)
+    return sorted(result, key=lambda x: x.day, reverse=True)
+
+
+def historical_origins(
+    lines: list[Line], prior: list[Snapshot], start: date
+) -> list[Line]:
+    origins = {x.refund_of for x in lines if x.day >= start and x.refund_of}
+    return [
+        refund_origin(line, prior) if line.id in origins and line.day < start else line
+        for line in lines
+    ]
+
+
+class StaleReport(Exception):
+    pass
+
+
 class Save(BaseModel):
+    version: str
     start: date
     end: date
     previous: UUID | None = None
@@ -197,6 +297,8 @@ class Save(BaseModel):
 
 def save(session: Session, home: UUID, data: Save) -> UUID:
     report = live(session, home, data.start, data.end)
+    if data.version != report.version:
+        raise StaleReport
     active = [s for s in history(session, home) if s.status != "superseded"]
     if data.previous and not any(
         s.id == data.previous
@@ -235,3 +337,32 @@ def save(session: Session, home: UUID, data: Save) -> UUID:
         )
     )
     return key
+
+
+class Recommendation(BaseModel):
+    start: date
+    end: date
+    last: UUID | None
+
+
+def recommendation(session: Session, home: UUID) -> Recommendation:
+    household = repo.get_household(session, home)
+    if not household:
+        raise LookupError
+    today = utc_now().astimezone(ZoneInfo(household.timezone)).date()
+    latest = max(
+        (s for s in history(session, home) if s.status in ("settled", "open")),
+        key=lambda s: s.report.end,
+        default=None,
+    )
+    first = session.scalar(
+        select(func.min(TransactionRow.booking_date)).where(
+            TransactionRow.household_id == home
+        )
+    )
+    start = (
+        latest.report.end + timedelta(days=1)
+        if latest and latest.report.end < date.max
+        else min(first or today.replace(day=1), today)
+    )
+    return Recommendation(start=start, end=today, last=latest.id if latest else None)

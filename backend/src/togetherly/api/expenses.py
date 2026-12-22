@@ -1,7 +1,8 @@
 from datetime import date
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from togetherly.models import Category, category_key, utc_now
@@ -10,9 +11,8 @@ from togetherly.persistence.models import (
     CategoryRow,
     CompletionRow,
     ExpenseSettingsRow,
-    RuleRow,
 )
-from togetherly.services import decisions, reports
+from togetherly.services import decisions, expense_rules, previews, reports
 from togetherly.services.classification import Rule
 from togetherly.services.settlement import Group, Line, Ranking, Report, rank
 
@@ -76,65 +76,45 @@ def edit_category(selected: Selected, session: Database, data: CategoryEdit) -> 
     return Changed(id=item.id)
 
 
-class SavedRule(Rule):
-    id: UUID
-
-
 @router.get("/rules")
-def list_rules(selected: Selected, session: Database) -> list[SavedRule]:
-    return [
-        SavedRule(id=key, **rule.model_dump())
-        for key, rule in decisions.rules(session, selected).items()
-    ]
+def list_rules(
+    selected: Selected, session: Database, source: UUID | None = None
+) -> list[expense_rules.SavedRule]:
+    return expense_rules.overview(session, selected, source)
 
 
 class RuleEdit(BaseModel):
     source: UUID | None = None
     id: UUID | None = None
     rule: Rule
-    apply: bool = False
 
 
-@router.post("/rules")
-def save_rule(selected: Selected, session: Database, data: RuleEdit) -> Changed:
-    rule = data.rule
-    decisions.validate(session, selected, rule.category_id, rule.allocation, rule)
-    key = data.id or uuid4()
-    if data.id and key not in decisions.rules(session, selected):
-        raise LookupError
-    session.merge(
-        RuleRow(id=key, household_id=selected, definition=rule.model_dump_json())
-    )
-    if data.source and not repo.get_transaction(session, selected, data.source):
-        raise LookupError
-    if data.source and rule.active and not data.apply:
-        decisions.classify(
-            session, selected, reapply=True, only=rule, source_id=data.source
+@router.post("/rules", response_model=Changed)
+def save_rule(
+    selected: Selected, session: Database, data: RuleEdit
+) -> Changed | JSONResponse:
+    try:
+        return Changed(
+            id=expense_rules.save(session, selected, data.rule, data.id, data.source)
         )
-    if data.apply and rule.active:
-        decisions.classify(session, selected, reapply=True, only=rule)
-    return Changed(id=key)
+    except expense_rules.DuplicateRule as exc:
+        return JSONResponse(
+            status_code=409, content={"detail": "duplicateRule", "id": str(exc.key)}
+        )
 
 
 @router.post("/rules/{key}/remove")
 def remove_rule(selected: Selected, session: Database, key: UUID) -> Changed:
-    row = session.get(RuleRow, key)
-    if not row or row.household_id != selected:
-        raise LookupError
-    session.delete(row)
+    expense_rules.remove(session, selected, key)
     return Changed(id=key)
 
 
 @router.post("/rules/preview")
-def preview(selected: Selected, session: Database, rule: Rule) -> list[Line]:
+def preview(
+    selected: Selected, session: Database, rule: Rule, key: UUID | None = None
+) -> list[previews.Match]:
     decisions.validate(session, selected, rule.category_id, rule.allocation, rule)
-    return [
-        line
-        for line in reports.ledger(session, selected)
-        if rule.matches(
-            line.description, line.counterparty, UUID(line.account), UUID(line.payer)
-        )
-    ]
+    return previews.preview(session, selected, rule, key)
 
 
 @router.post("/rules/apply")
@@ -197,7 +177,10 @@ def history(selected: Selected, session: Database) -> list[reports.Snapshot]:
 
 @router.post("/settlements")
 def save(selected: Selected, session: Database, data: reports.Save) -> Changed:
-    return Changed(id=reports.save(session, selected, data))
+    try:
+        return Changed(id=reports.save(session, selected, data))
+    except reports.StaleReport:
+        raise HTTPException(409, "staleReport") from None
 
 
 @router.post("/settlements/{key}/complete")
@@ -211,3 +194,15 @@ def complete(selected: Selected, session: Database, key: UUID) -> Changed:
         raise ValueError
     session.add(CompletionRow(settlement_id=key, settled_at=utc_now().isoformat()))
     return Changed(id=key)
+
+
+@router.get("/recommendation")
+def recommendation(selected: Selected, session: Database) -> reports.Recommendation:
+    return reports.recommendation(session, selected)
+
+
+@router.get("/refund-candidates")
+def refund_candidates(selected: Selected, session: Database, day: date) -> list[Line]:
+    return reports.refund_candidates(
+        session, selected, reports.ledger(session, selected), day
+    )

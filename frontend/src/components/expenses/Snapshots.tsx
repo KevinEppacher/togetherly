@@ -10,7 +10,7 @@ import {
 } from "../../api/expenses";
 import { householdRoute } from "../../api/routes";
 import { formats } from "../../i18n";
-import { day } from "../../i18n/financial";
+import { day, money } from "../../i18n/financial";
 import { useExpenseAction } from "../../hooks/useExpenseAction";
 import { Feedback } from "../Feedback";
 import { Reimbursement, Breakdown } from "./Breakdown";
@@ -55,6 +55,7 @@ export function SaveForm({
           previous?.id,
           form.has("overlap"),
           form.has("provisional"),
+          report.version,
         ),
       (id) => householdRoute(data.householdId, "settlements") + "?id=" + id,
     );
@@ -75,6 +76,11 @@ export function SaveForm({
         </label>
       )}
       {error && <Feedback error={error} />}
+      {error === "staleReport" && (
+        <button type="button" onClick={() => location.reload()}>
+          {t("refresh")}
+        </button>
+      )}
       <button disabled={pending}>
         {t(previous ? "saveRevision" : "saveSettlement")}
       </button>
@@ -112,6 +118,9 @@ export function SavedCard({
           <strong>{t(status)}</strong>
         </div>
         <Reimbursement report={report} />
+        <p>
+          {t("joint")} · {money(i18n.language, report.joint, "EUR")}
+        </p>
         <p>
           {t("created")} {date(created)}{" "}
           {settled_at && " · " + t("settledAt") + " " + date(settled_at)}

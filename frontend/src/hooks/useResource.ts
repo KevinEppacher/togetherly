@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { ApiError, read, type Resource } from "../api/client";
 
-export function useResource<T>({ path, decode }: Resource<T>) {
+export function useResource<T>({ path, decode }: Resource<T>, revision = 0) {
   const [state, setState] = useState<{
     path: string;
+    revision: number;
     data?: T;
     error?: string;
   }>();
@@ -12,15 +13,17 @@ export function useResource<T>({ path, decode }: Resource<T>) {
     const { signal } = controller;
     read(path, decode, signal).then(
       (data) => {
-        if (!signal.aborted) setState({ path, data });
+        if (!signal.aborted) setState({ path, revision, data });
       },
       () => {
-        if (!signal.aborted) setState({ path, error: "failure" });
+        if (!signal.aborted) setState({ path, revision, error: "failure" });
       },
     );
     return () => controller.abort();
-  }, [path, decode]);
-  return state?.path === path ? state : { path };
+  }, [path, decode, revision]);
+  return state?.path === path && state.revision === revision
+    ? state
+    : { path, revision };
 }
 
 export function useSubmission() {

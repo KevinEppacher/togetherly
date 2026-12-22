@@ -86,7 +86,11 @@ export function ExpenseTable({
                 </strong>
                 {x.status === "personal" && (
                   <small>
-                    {t(x.payer === x.allocation ? "selfPaid" : "otherPaid")}
+                    {t(
+                      x.allocation === "payer" || x.payer === x.allocation
+                        ? "selfPaid"
+                        : "otherPaid",
+                    )}
                   </small>
                 )}
                 {x.status === "unresolved" && (

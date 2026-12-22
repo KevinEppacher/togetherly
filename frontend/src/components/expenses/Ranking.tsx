@@ -1,3 +1,4 @@
+import { categoryColor } from "../../domain/workspace";
 import { useTranslation } from "react-i18next";
 import { lazy, Suspense } from "react";
 import type { Workspace } from "../../workspace";
@@ -56,14 +57,14 @@ export function RankingTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, index) => {
+          {rows.map((r) => {
             const name = categoryName(t, r.name, r.system);
             return (
               <tr key={r.category}>
                 <td>
                   <span
                     className="swatch"
-                    style={{ background: colors[index % colors.length] }}
+                    style={{ background: categoryColor(r.category) }}
                   />
                   {link ? <a href={link(r.category)}>{name}</a> : name}
                 </td>

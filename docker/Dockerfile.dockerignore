@@ -27,3 +27,9 @@ data/
 **/.env*
 **/*secret*
 **/*.[cC][sS][vV]*
+**/credentials.*
+**/credentials/**
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx

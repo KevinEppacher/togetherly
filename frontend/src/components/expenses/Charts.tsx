@@ -1,3 +1,4 @@
+import { categoryColor } from "../../domain/workspace";
 import { useTranslation } from "react-i18next";
 import {
   BarChart,
@@ -64,8 +65,8 @@ export default function Charts({
               outerRadius="88%"
               isAnimationActive={false}
             >
-              {rows.map((r, index) => (
-                <Cell key={r.category} fill={colors[index % colors.length]} />
+              {rows.map((r) => (
+                <Cell key={r.category} fill={categoryColor(r.category)} />
               ))}
             </Pie>
             <Tooltip
