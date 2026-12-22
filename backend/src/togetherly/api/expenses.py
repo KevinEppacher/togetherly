@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException
@@ -14,6 +15,7 @@ from togetherly.persistence.models import (
 )
 from togetherly.services import decisions, expense_rules, previews, reports
 from togetherly.services.classification import Rule
+from togetherly.services.refunds import RefundIssue
 from togetherly.services.settlement import Group, Line, Ranking, Report, rank
 
 from .management import Database, Selected
@@ -134,15 +136,34 @@ class Decision(BaseModel):
 
 @router.post("/decisions")
 def assign(selected: Selected, session: Database, data: Decision) -> Changed:
-    decisions.decide(
-        session, selected, data.ids, data.category_id, data.allocation, data.refund_of
-    )
+    try:
+        decisions.decide(
+            session,
+            selected,
+            data.ids,
+            data.category_id,
+            data.allocation,
+            data.refund_of,
+        )
+    except RefundIssue as error:
+        raise HTTPException(422, str(error)) from None
+    return Changed(id=selected)
+
+
+class Reset(BaseModel):
+    ids: set[UUID]
+    field: Literal["category", "allocation", "both"]
+
+
+@router.post("/decisions/reset")
+def reset(selected: Selected, session: Database, data: Reset) -> Changed:
+    decisions.reset(session, selected, data.ids, data.field)
     return Changed(id=selected)
 
 
 @router.get("/review")
 def review(selected: Selected, session: Database) -> list[Line]:
-    return sorted(reports.ledger(session, selected), key=lambda x: -abs(int(x.amount)))
+    return reports.review(session, selected)
 
 
 @router.get("/report")
@@ -202,7 +223,9 @@ def recommendation(selected: Selected, session: Database) -> reports.Recommendat
 
 
 @router.get("/refund-candidates")
-def refund_candidates(selected: Selected, session: Database, day: date) -> list[Line]:
+def refund_candidates(
+    selected: Selected, session: Database, day: date, credit: UUID | None = None
+) -> list[Line]:
     return reports.refund_candidates(
-        session, selected, reports.ledger(session, selected), day
+        session, selected, reports.ledger(session, selected), day, credit
     )

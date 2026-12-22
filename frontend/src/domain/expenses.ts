@@ -38,7 +38,7 @@ export function periodFromUrl(): Period {
   };
 }
 export function filterReview(rows: Expense[], query: URLSearchParams) {
-  const status = query.get("status") || "pending";
+  const status = reviewStatus(query);
   const min = minorUnits(query.get("min_minor") || "0");
   const max = minorUnits(query.get("max_minor") || "92233720368547758.08");
   const start = query.get("start") || "",
@@ -68,4 +68,7 @@ export function filterReview(rows: Expense[], query: URLSearchParams) {
       )
     );
   });
+}
+export function reviewStatus(query: URLSearchParams) {
+  return query.get("status") || (query.get("id") ? "all" : "pending");
 }

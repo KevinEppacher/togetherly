@@ -83,7 +83,18 @@ function ReviewCard({
         </small>
       )}
       {credit ? (
-        <a href={householdRoute(data.householdId, "review") + "?id=" + item.id}>
+        <a
+          href={
+            householdRoute(data.householdId, "review") +
+            "?" +
+            new URLSearchParams({
+              id: item.id,
+              start: report.start,
+              end: report.end,
+              from: "settlement",
+            })
+          }
+        >
           {t("refundReview")}
         </a>
       ) : (

@@ -43,7 +43,14 @@ def evaluation(rule: Rule, line: Line, others: list[Rule]) -> str:
         return "outsideScope"
     if not rule.in_range(int(line.amount)):
         return "outsideRange"
-    if line.status in ("below", "movement", "incoming", "refundReview", "refund"):
+    if line.status in (
+        "below",
+        "movement",
+        "incoming",
+        "dismissed",
+        "refundReview",
+        "refund",
+    ):
         return line.status
     sources = (line.category_source, line.allocation_source)
     if any(source.startswith("conflict:") for source in sources):
